@@ -217,6 +217,7 @@
     font-size: 11.5px;
     font-weight: 700;
     padding: 8px 2px;
+    min-height: 44px;
     border-radius: 8px;
     cursor: pointer;
     display: flex;
@@ -238,6 +239,9 @@
     padding: 12px;
   }
   .mobile-drawer-card {
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     width: 100%;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -813,7 +817,7 @@ select:focus-visible {
 
 @media (max-width: 960px) {
   .workspace-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1201,6 +1205,14 @@ select:focus-visible {
   border-color: #3b82f6;
 }
 
+[data-theme="dark"] .option-btn.correct {
+  background: #083e35;
+  border-color: #34d399;
+}
+[data-theme="dark"] .option-btn.wrong {
+  background: #50212c;
+  border-color: #fb7185;
+}
 [data-theme="dark"] .option-letter {
   background: var(--surface-alt);
   border-color: var(--border);
@@ -1686,3 +1698,48 @@ select:focus-visible {
   justify-content: space-between;
   gap: 10px;
 }
+
+/* Long formulas scroll inside their own row, never across the page. */
+.workspace-layout > *, .option-content, .lesson-article { min-width: 0; }
+.option-content, .q-prompt, .explanation-box, .lesson-article {
+  overflow-wrap: anywhere;
+}
+.option-content, .q-prompt, .explanation-box { overflow-x: auto; }
+.option-content .katex, .explanation-box .katex, .q-prompt .katex, .lesson-article .katex {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  vertical-align: middle;
+  padding-block: 3px;
+}
+.status-pill { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+:root { --result-ok:#047857; --result-bad:#b91c1c; --result-blank:#92400e; }
+[data-theme="dark"] { --result-ok:#6ee7b7; --result-bad:#fda4af; --result-blank:#fcd34d; }
+@media(max-width: 640px) {
+  .option-btn { display:grid; grid-template-columns:28px minmax(0,1fr); gap:6px 10px; padding:10px; }
+  .option-btn > .status-pill { grid-column:2; margin-left:0 !important; justify-self:start; }
+  .mobile-bottom-nav { padding-bottom:max(4px,env(safe-area-inset-bottom)); }
+  .v2-main-col { padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
+}
+@media(max-width:900px) {
+  body:has(.mobile-drawer:not(.is-hidden)) { overflow:hidden; }
+  .mobile-drawer-card .btn { min-height:40px; }
+}
+
+.chapter-head {display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between;margin-block:8px}
+.chapter-head .btn {white-space:normal;text-align:left}
+.chapter-note,.chapter-row small {font-size:13px;color:var(--text-muted);display:block}
+.chapter-row {display:grid;grid-template-columns: minmax(110px,1fr) 2fr auto;gap:16px;align-items:center;border-top:1px solid var(--border);padding:12px 0}
+.chapter-row progress {width:100%;height:10px;accent-color:#3478e5}
+@media(max-width:600px) {
+  .chapter-row {grid-template-columns:1fr auto;gap:6px}
+  .chapter-row > div:nth-child(2) {grid-column:1/-1;grid-row:2}
+  .chapter-row .btn {min-height:40px}
+}
+
+.exam-palette-panel {scroll-margin-top:142px}
+.palette-grid {padding:5px}
+.chapter-row progress {appearance:none;background:var(--border);border:0;border-radius:6px;height:7px;overflow:hidden}
+.chapter-row progress::-webkit-progress-bar {background:var(--border)}
+.chapter-row progress::-webkit-progress-value {background:#3986ed}
+.chapter-row progress::-moz-progress-bar {background:#3986ed}

@@ -90,3 +90,36 @@ export function buildAdvancedAnalytics(
     heatmap56
   };
 }
+
+// Count each question once across practice and exams in the selected scope.
+export function chapterReport(bank, progress = {}) {
+  const chapters = new Map();
+  const topics = new Map();
+  for (const q of bank) {
+    const key = Number(q.chapter);
+    const row = chapters.get(key) || {chapter:key,size:0,attempted:0,correct:0};
+    row.size++;
+    chapters.set(key,row);
+    const exam = progress.examLatest?.[q.id];
+    const practice = progress.practiceLatest?.[q.id];
+    const latest = !exam || (practice?.updatedAt ?? 0) > (exam.updatedAt ?? 0) ? practice : exam;
+    if (typeof latest?.isCorrect !== 'boolean') continue;
+    row.attempted++;
+    row.correct += Number(latest.isCorrect);
+    const t = topics.get(q.topic) || {topic:q.topic,attempted:0,correct:0};
+    t.attempted++;
+    t.correct += Number(latest.isCorrect);
+    topics.set(q.topic,t);
+  }
+  const rate = r => r.correct/r.attempted;
+  const weak = [...topics.values()].filter(t=>t.attempted>=3 && rate(t)<0.7)
+    .sort((a,b)=>rate(a)-rate(b) || b.attempted-a.attempted).slice(0,3);
+  let seconds = 0, questions = 0;
+  for (const e of progress.examHistory || []) {
+    if (!Number.isFinite(e.spentSeconds) || e.spentSeconds<0 || !(e.totalQuestions>0)) continue;
+    seconds += e.spentSeconds;
+    questions += Number(e.totalQuestions);
+  }
+  return {rows:[...chapters.values()].sort((a,b)=>a.chapter-b.chapter),weak,
+    secondsPerQuestion:questions ? Math.round(seconds/questions) : null};
+}

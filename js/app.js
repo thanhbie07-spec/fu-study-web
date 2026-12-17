@@ -198,7 +198,13 @@ function updateHeaderUI(state, bundle) {
 
   const drawer = document.getElementById('mobile-more-drawer');
   if (drawer) {
+    const opening = drawer.classList.contains('is-hidden') && state.mobileDrawerOpen;
     drawer.classList.toggle('is-hidden', !state.mobileDrawerOpen);
+    document.getElementById('btn-mobile-more')?.setAttribute('aria-expanded',String(state.mobileDrawerOpen));
+    if (opening) {
+      drawer.querySelector('.mobile-drawer-card').scrollTop = 0;
+      document.getElementById('btn-close-mobile-drawer')?.focus();
+    }
   }
 
   const needsCount = Object.values(state.progress.mistakeBook || {}).filter(m => m.status === 'needs_review').length;
@@ -276,6 +282,13 @@ function render(state) {
   updateHeaderUI(state, bundle);
   const root = document.getElementById('view-root');
   if (!root) return;
+  const route = [bundle.scopeKey,state.tab,state.subView,state.activeSession?.attemptId,
+    state.subView === 'active_session' ? state.activeSession?.currentIndex : '',
+    state.subView === 'exam_result' ? state.currentReview?.examRecord?.attemptId : ''].join('|');
+  if (root.dataset.route !== route) {
+    root.dataset.route = route;
+    window.scrollTo({top:0,behavior:'instant'});
+  }
 
   const nowMs = Date.now();
   const { actions } = controller;
@@ -388,6 +401,12 @@ function render(state) {
     renderPlannerView(root, { progress: state.progress, bundle, nowMs, actions });
   } else if (state.tab === 'analytics') {
     renderAnalyticsView(root, {
+      chapterScopes: bundle.subjectId === 'MAD101'
+        ? ['PT3','FE','ALL'].map(key => {
+            const target = state.catalog.getMad101BankBundle(key);
+            return {bundle:target,progress:state.workspace.progressByScope[target.scopeKey] || {}};
+          })
+        : [{bundle,progress:state.progress}],
       progress: state.progress,
       legacyHistory: bundle.hasLegacyFuflexHistory ? storage.loadLegacyFuflexHistory() : [],
       bundle,
@@ -433,7 +452,27 @@ function initApp() {
   });
   document.getElementById('btn-theme-toggle')?.addEventListener('click', () => controller.actions.toggleTheme());
   document.getElementById('btn-mobile-more')?.addEventListener('click', () => controller.actions.toggleMobileDrawer(true));
-  document.getElementById('btn-close-mobile-drawer')?.addEventListener('click', () => controller.actions.toggleMobileDrawer(false));
+  const drawer = document.getElementById('mobile-more-drawer');
+  const closeDrawer = () => {
+    controller.actions.toggleMobileDrawer(false);
+    document.getElementById('btn-mobile-more')?.focus();
+  };
+  document.getElementById('btn-close-mobile-drawer')?.addEventListener('click', closeDrawer);
+  drawer?.addEventListener('click', e => { if (e.target === drawer) closeDrawer(); });
+  document.addEventListener('keydown', e => {
+    if (!controller.state.mobileDrawerOpen) return;
+    if (e.key === 'Escape') closeDrawer();
+    if (e.key !== 'Tab') return;
+    const items = [...drawer.querySelectorAll('button,select')].filter(el=>el.offsetWidth && !el.disabled);
+    const first = items[0], last = items.at(-1);
+    if (document.activeElement === (e.shiftKey ? first : last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first)?.focus();
+    }
+  });
+  window.matchMedia('(min-width: 901px)').addEventListener('change', e => {
+    if (e.matches && controller.state.mobileDrawerOpen) closeDrawer();
+  });
 
   document.getElementById('sidebar-subject-select')?.addEventListener('change', e => {
     controller.actions.selectSubjectModule(e.target.value, null);

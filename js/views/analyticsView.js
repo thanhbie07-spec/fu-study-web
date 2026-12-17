@@ -1,4 +1,5 @@
-import { buildAdvancedAnalytics } from '../core/analytics.js';
+import { escapeHtml } from '../core/sanitize.js';
+import { chapterReport, buildAdvancedAnalytics } from '../core/analytics.js';
 import { renderMathIn } from '../core/math.js';
 import { DEFAULT_MAD101_BUNDLE, getDefaultExamConfig } from '../core/subjectCatalog.js';
 
@@ -80,10 +81,11 @@ function renderDailyPracticeSvg(daily14) {
   return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Daily practice bar chart" class="diagram-svg">${bars}</svg>`;
 }
 
-export function renderAnalyticsView(root, { progress, legacyHistory, bundle = DEFAULT_MAD101_BUNDLE, nowMs, actions }) {
+export function renderAnalyticsView(root, { progress, chapterScopes, legacyHistory, bundle = DEFAULT_MAD101_BUNDLE, nowMs, actions }) {
   const data = buildAdvancedAnalytics(progress, bundle.flashcards, nowMs, bundle);
   const { baseStats, fcStats, scoreTrend, examComparison, topicAccuracy, dailyPractice14, heatmap56 } = data;
 
+  const scopes = chapterScopes || [{bundle,progress}];
   const topicRows = topicAccuracy
     .map(row => {
       const examText =
@@ -98,7 +100,7 @@ export function renderAnalyticsView(root, { progress, legacyHistory, bundle = DE
 
       return `
         <tr>
-          <td><button type="button" class="btn btn-outline btn-sm" data-practice-topic="${row.topic}">${row.topic}</button></td>
+          <td><button type="button" class="btn btn-outline btn-sm" data-practice-topic="${escapeHtml(row.topic)}">${escapeHtml(row.topic)}</button></td>
           <td>${examText}</td>
           <td>${pracText}</td>
         </tr>
@@ -177,6 +179,15 @@ export function renderAnalyticsView(root, { progress, legacyHistory, bundle = DE
       </div>
     </section>
 
+    <section class="card card-pad" style="margin-bottom:16px">
+      <div class="chapter-head">
+        <h2 style="margin:0;font-size:18px">Ôn theo chương</h2>
+        <select class="input-ctrl" id="chapter-scope" aria-label="Phạm vi ôn theo chương">
+          ${scopes.map(({bundle:b},i)=>`<option value="${i}" ${b.scopeKey===bundle.scopeKey?'selected':''}>${escapeHtml(b.moduleId==='ALL'?'Đề tổng hợp':b.moduleCode)}</option>`).join('')}
+        </select>
+      </div>
+      <div id="chapter-report" aria-live="polite"></div>
+    </section>
     <section class="grid-2" style="margin-bottom:16px;">
       <div class="card card-pad">
         <h2 style="margin:0 0 8px; font-size:16px; font-weight:800;">Điểm thi thử theo thời gian</h2>
@@ -217,6 +228,40 @@ export function renderAnalyticsView(root, { progress, legacyHistory, bundle = DE
     ${legacyBlock}
   `;
 
+  const picker = root.querySelector('#chapter-scope');
+  const report = root.querySelector('#chapter-report');
+  function showChapters() {
+    const {bundle:b,progress:p} = scopes[Number(picker.value)];
+    const bank = b.bankQuestions || b.allQuestions;
+    const {rows,weak,secondsPerQuestion} = chapterReport(bank,p);
+    report.innerHTML = `
+      <p class="chapter-note">Chỉ tính kết quả gần nhất của mỗi câu trong phạm vi này, kể cả câu bỏ trống khi thi. Dưới 3 câu chưa đủ để đánh giá.</p>
+      ${secondsPerQuestion === null ? '' : `<p>Trung bình ${secondsPerQuestion} giây/câu · Tổng thời gian thi chia cho số câu trong các đề đã nộp.</p>`}
+      ${weak.length ? `<strong>Nên ôn trước · dưới 70% đúng</strong>
+        <div class="chapter-head">${weak.map((t,i)=>`<button class="btn btn-outline btn-sm" data-weak="${i}">Luyện ${escapeHtml(t.topic)} · ${t.correct}/${t.attempted}</button>`).join('')}</div>` : ''}
+      ${rows.map(r=>{
+        const pct = r.attempted ? Math.round(100*r.correct/r.attempted) : 0;
+        return `<div class="chapter-row">
+          <div><strong>Chương ${r.chapter}</strong><small>Đã thử ${r.attempted}/${r.size}</small></div>
+          <div><small>${r.attempted ? `Đúng ${r.correct}/${r.attempted} · ${pct}%${r.attempted<3?' · Ít dữ liệu':''}` : 'Chưa làm'}</small>
+            <progress aria-label="Tỷ lệ đúng chương ${r.chapter}" value="${pct}" max="100"></progress></div>
+          <button class="btn btn-outline btn-sm" data-chapter="${r.chapter}" aria-label="Luyện chương ${r.chapter}">Luyện ${Math.min(10,r.size)} câu</button>
+        </div>`;
+      }).join('')}`;
+    report.querySelectorAll('button').forEach(btn=>btn.addEventListener('click',()=>{
+      const topic = weak[btn.dataset.weak]?.topic;
+      const chapter = Number(btn.dataset.chapter);
+      const size = bank.filter(q=>topic ? q.topic===topic : Number(q.chapter)===chapter).length;
+      actions.startBankSession('practice',{scopeKeyOverride:b.scopeKey,configOverride:{
+        unlimitedTime:true,countRaw:String(Math.min(10,size)),
+        filters:{prioritizeReview:true,balanceTopics:true,...(topic?{topics:[topic]}:{chapters:[chapter]})}
+      }});
+    }));
+  }
+  if (picker && report) {
+    picker.addEventListener('change',showChapters);
+    showChapters();
+  }
   const defaultExamCfg = getDefaultExamConfig(bundle);
   root.querySelector('#ana-start-exam')?.addEventListener('click', () => {
     if (defaultExamCfg) actions.startExam(defaultExamCfg.key);

@@ -548,13 +548,13 @@ export function renderActiveSessionView(
         <span style="font-size:13px; font-weight:800;">Câu ${idx + 1}/${total}</span>
       </div>
       ${isExam ? '<button type="button" id="mobile-submit" class="btn btn-green btn-sm">Nộp bài</button>' : ''}
-      <button type="button" id="btn-toggle-mobile-palette" class="btn btn-outline btn-sm">
+      <button type="button" id="btn-toggle-mobile-palette" aria-expanded="${mobilePaletteOpen}" aria-controls="session-palette" class="btn btn-outline btn-sm">
         ${mobilePaletteOpen ? 'Ẩn bảng câu' : `Bảng câu (${answeredCount}/${total})`}
       </button>
     </div>
 
     <div class="workspace-layout">
-      <aside class="card card-pad sidebar-sticky exam-palette-panel ${mobilePaletteOpen ? '' : 'is-collapsed-mobile'}">
+      <aside id="session-palette" class="card card-pad sidebar-sticky exam-palette-panel ${mobilePaletteOpen ? '' : 'is-collapsed-mobile'}">
         ${sidebarHeader}
         <div style="margin-top: 14px;">
           <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px;">Danh sách câu hỏi</div>
@@ -594,11 +594,25 @@ export function renderActiveSessionView(
     </div>
   `;
 
+  function showCurrentNumber() {
+    const grid = root.querySelector('.palette-grid');
+    const current = grid?.querySelector('.current');
+    if (!current) return;
+    current.setAttribute('aria-current','step');
+    grid.scrollTop += current.getBoundingClientRect().top - grid.getBoundingClientRect().top
+      - (grid.clientHeight-current.offsetHeight)/2;
+  }
+  showCurrentNumber();
   root.querySelector('#btn-toggle-mobile-palette')?.addEventListener('click', () => {
     mobilePaletteOpen = !mobilePaletteOpen;
     const panel = root.querySelector('.exam-palette-panel');
     const btn = root.querySelector('#btn-toggle-mobile-palette');
     if (panel) panel.classList.toggle('is-collapsed-mobile', !mobilePaletteOpen);
+    btn?.setAttribute('aria-expanded',String(mobilePaletteOpen));
+    if (mobilePaletteOpen) {
+      showCurrentNumber();
+      panel?.scrollIntoView({block:'start'});
+    }
     if (btn) btn.textContent = mobilePaletteOpen ? 'Ẩn bảng câu' : `Bảng câu (${answeredCount}/${total})`;
   });
 
@@ -819,9 +833,9 @@ export function renderExamResultView(
           <div class="card" style="padding: 10px 14px; text-align: center;">
             <div style="font-size: 11px; font-weight: 700; color: var(--text-muted);">CHI TIẾT</div>
             <div style="font-size: 13px; font-weight: 700; margin-top: 4px;">
-              <span style="color:#047857;">${examRecord.correctCount} đúng</span> •
-              <span style="color:#b91c1c;">${examRecord.wrongCount} sai</span> •
-              <span style="color:#b45309;">${examRecord.blankCount} trống</span>
+              <span style="color:var(--result-ok);">${examRecord.correctCount} đúng</span> •
+              <span style="color:var(--result-bad);">${examRecord.wrongCount} sai</span> •
+              <span style="color:var(--result-blank);">${examRecord.blankCount} trống</span>
             </div>
           </div>
         </div>
@@ -905,11 +919,11 @@ export function renderPracticeSummaryView(root, { summary, actions }) {
         </div>
         <div class="card card-pad" style="text-align: center; background: var(--surface-alt);">
           <div class="stat-label">Đúng</div>
-          <div style="font-size: 22px; font-weight: 800; color: #047857; margin-top: 4px;">${summary.correctCount}</div>
+          <div style="font-size: 22px; font-weight: 800; color: var(--result-ok); margin-top: 4px;">${summary.correctCount}</div>
         </div>
         <div class="card card-pad" style="text-align: center; background: var(--surface-alt);">
           <div class="stat-label">Sai / Chưa kiểm tra</div>
-          <div style="font-size: 22px; font-weight: 800; color: #b91c1c; margin-top: 4px;">${summary.wrongCount} / ${summary.unansweredCount}</div>
+          <div style="font-size: 22px; font-weight: 800; color: var(--result-bad); margin-top: 4px;">${summary.wrongCount} / ${summary.unansweredCount}</div>
         </div>
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 8px;">

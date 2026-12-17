@@ -67,7 +67,7 @@ export function renderQuestionCardHtml({
           ${disabledAttr}
         >
           <span class="option-letter">${LETTERS[idx]}</span>
-          <span style="flex: 1; line-height: 1.45;">${renderSafeText(optText, trustedHtml)}</span>
+          <span class="option-content" style="flex: 1; line-height: 1.45;">${renderSafeText(optText, trustedHtml)}</span>
           ${tagHtml}
         </button>
       `;
