@@ -219,7 +219,7 @@ export function renderHomeView(
     if (c === null) return 'Chưa hợp lệ · Nhập số câu nguyên dương';
     if (c > availableCount) return `Vượt quá số câu hiện có (${c}/${availableCount} câu) · ${scopeLabel}`;
     const timePart = unlimitedTime ? 'Không giới hạn' : m !== null ? `${m} phút` : 'Chưa nhập thời gian hợp lệ';
-    const strategy = bFilters.prioritizeReview ? 'ôn thông minh' : bFilters.balanceTopics ? 'chia đều theo chuyên đề' : 'ngẫu nhiên';
+    const strategy = bFilters.prioritizeReview ? 'ôn thông minh' : bFilters.balanceTopics ? 'chia đều theo chuyên đề' : bFilters.progressive && bCfg.shuffleQuestions!==false ? 'tăng dần độ khó' : 'ngẫu nhiên';
     return `${c} câu ${strategy} · ${timePart} · ${scopeLabel}`;
   };
 
@@ -296,6 +296,11 @@ export function renderHomeView(
       </div>
 
       ${scopeTabsHtml}
+      ${bCtx.mad101ScopeCounts ? `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:12px">
+        <label><input id="bank-progressive" type="checkbox" ${bFilters.progressive?'checked':''}> Tăng dần độ khó · hạn chế lặp dạng</label>
+        ${bCtx.bankScope!=='PT3'?`<label><input id="bank-notes" type="checkbox" ${bFilters.notebookOnly?'checked':''}> Chỉ câu soạn theo vở</label>`:''}
+        <small>${bFilters.prioritizeReview || bCfg.shuffleQuestions===false ? 'Tạm dừng tăng độ khó khi ôn thông minh hoặc tắt trộn câu.' : 'Mục tiêu 30% dễ, 40% trung bình, 30% khó. Tự bù nếu thiếu câu.'}</small>
+      </div>`:''}
       <div style="margin:12px 0; font-size:14px">
         <label style="cursor:pointer;font-weight:700"><input type="checkbox" id="bank-f-review" ${bFilters.prioritizeReview ? 'checked' : ''}> Ôn thông minh</label>
         <span style="color:var(--text-muted)">Ưu tiên câu sai, rồi đến chuyên đề đúng dưới 70%.</span>
@@ -629,6 +634,9 @@ export function renderHomeView(
   root.querySelector('#bank-balance')?.addEventListener('change', e => {
     actions.updateBankGenerator({ filters: { balanceTopics: e.target.checked } });
   });
+  for (const [id,key] of [['bank-progressive','progressive'],['bank-notes','notebookOnly']]) {
+    root.querySelector('#'+id)?.addEventListener('change',e=>actions.updateBankGenerator({filters:{[key]:e.target.checked}}));
+  }
   root.querySelector('#bank-f-review')?.addEventListener('change', e => {
     actions.updateBankGenerator({ filters: { prioritizeReview: e.target.checked } });
   });

@@ -605,6 +605,7 @@ export function createAppController({
       filters: {
         chapters: [],
         topics: [],
+        progressive: getCurrentBundle().subjectId === 'MAD101',
         prioritizeReview: false,
         balanceTopics: false,
         onlyUnseen: false,

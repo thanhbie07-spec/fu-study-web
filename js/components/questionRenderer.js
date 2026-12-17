@@ -123,6 +123,7 @@ export function renderQuestionCardHtml({
           ${headerNumber}
           ${sourceSlotBadge}
           ${originBadge}
+          ${['easy','medium','hard'].includes(question.difficulty) ? `<span class="status-pill">${({easy:'Dễ',medium:'Trung bình',hard:'Khó'})[question.difficulty]}</span>` : ''}
           <span class="status-pill pill-slate">${escapeHtml(question.topic)}</span>
           ${starBadge}
         </div>

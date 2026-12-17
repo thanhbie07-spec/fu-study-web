@@ -25,11 +25,13 @@ import {
 } from '../data/fe/feExams.js';
 import { buildUnifiedMad101Banks, CH10_TOPIC_UNIFY_MAP } from './questionBank.js';
 
-const fePool = [...FE_QUESTIONS, ...buildFeDrills(FE_QUESTIONS), ...FE_REASONING];
+import { NOTEBOOK } from '../data/fe/notebook.js';
+import { ratePT3 } from './gradedBank.js';
+const fePool = [...FE_QUESTIONS, ...buildFeDrills(FE_QUESTIONS), ...FE_REASONING, ...NOTEBOOK];
 const madDiagramFn = (id, suffix = '0') => getFeDiagramSvg(id, suffix) || getMadDiagramSvg(id, suffix);
 const unifiedBanks = buildUnifiedMad101Banks({
-  pt3OldQuestions: MAD_ALL_QUESTIONS,
-  pt3NewQuestions: PT3_NEW_QUESTIONS,
+  pt3OldQuestions: MAD_ALL_QUESTIONS.map(ratePT3),
+  pt3NewQuestions: PT3_NEW_QUESTIONS.map(ratePT3),
   feQuestions: fePool,
   getDiagramSvg: madDiagramFn
 });

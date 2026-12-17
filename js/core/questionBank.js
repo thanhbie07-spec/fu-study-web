@@ -364,6 +364,8 @@ export function buildUnifiedMad101Banks({
   };
 }
 
+import { gradedSample } from './gradedBank.js';
+
 export function filterBankQuestions(questions = [], filters = {}, progress = null) {
   const chaptersSet = new Set((filters.chapters || []).map(Number).filter(Number.isFinite));
   const topicsSet = new Set((filters.topics || []).filter(Boolean));
@@ -377,6 +379,7 @@ export function filterBankQuestions(questions = [], filters = {}, progress = nul
   const starred = progress?.starred || {};
 
   return questions.filter(q => {
+    if (filters.notebookOnly && !q.photo) return false;
     if (chaptersSet.size > 0 && !chaptersSet.has(Number(q.chapter))) return false;
     if (topicsSet.size > 0 && !topicsSet.has(q.topic)) return false;
 
@@ -612,7 +615,9 @@ export function buildBankQuizSession({
     if (!val.ok) {
       return { session: null, validation: val, error: val.message };
     }
-    picked = config.filters?.prioritizeReview || config.filters?.balanceTopics
+    picked = config.filters?.progressive && !config.filters.prioritizeReview && shuffleQuestions
+      ? gradedSample(sampleUniformQuestions(pool, pool.length, { rng }), val.count, progress, config.filters.balanceTopics)
+      : config.filters?.prioritizeReview || config.filters?.balanceTopics
       ? sampleForReview(pool, val.count, progress, shuffleQuestions, rng, config.filters, bankQuestions)
       : sampleUniformQuestions(pool, val.count, { shuffleQuestions, rng });
     minutes = val.minutes;
@@ -667,6 +672,8 @@ export function buildBankQuizSession({
         topics: [...(config.filters?.topics || [])],
         onlyUnseen: Boolean(config.filters?.onlyUnseen),
         onlyWrong: Boolean(config.filters?.onlyWrong),
+        progressive: Boolean(config.filters?.progressive),
+        notebookOnly: Boolean(config.filters?.notebookOnly),
         balanceTopics: Boolean(config.filters?.balanceTopics),
         prioritizeReview: Boolean(config.filters?.prioritizeReview),
         onlyStarred: Boolean(config.filters?.onlyStarred),
