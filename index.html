@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FU Study — MAD101 · PT3</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./vendor/katex/katex.min.css" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script defer src="./vendor/katex/katex.min.js"></script>
+  <script defer src="./vendor/katex/contrib/auto-render.min.js" onload="window.dispatchEvent(new Event('katex-ready'))"></script>
+</head>
+<body>
+  <div id="v2-layout" class="v2-layout">
+    <!-- Desktop Collapsible Sidebar -->
+    <aside id="desktop-sidebar" class="v2-sidebar" aria-label="Thanh điều hướng chính">
+      <div class="sidebar-top">
+        <button id="btn-logo-home" type="button" class="brand-btn" aria-label="Về Trang chủ FU Study">
+          <span class="brand-badge">FU<span class="sub">Study</span></span>
+          <span class="brand-meta">
+            <span class="brand-title">FU Study</span>
+            <span id="brand-sub-label" class="brand-sub">MAD101 · PT3</span>
+          </span>
+        </button>
+        <button id="btn-sidebar-collapse" type="button" class="btn btn-outline btn-sm" aria-label="Thu gọn thanh bên" title="Thu gọn / Mở rộng">⇄</button>
+      </div>
+
+      <div id="sidebar-subject-box" class="sidebar-subject-box">
+        <select id="sidebar-subject-select" class="input-ctrl" style="width:100%; font-size:12px;" aria-label="Chọn môn học"></select>
+        <select id="sidebar-module-select" class="input-ctrl is-hidden" style="width:100%; font-size:12px; margin-top:6px;" aria-label="Chọn học phần"></select>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button type="button" class="side-link" data-nav="subjects"><span class="side-code">00</span><span class="side-label">Môn học</span></button>
+        <button type="button" class="side-link" data-nav="home"><span class="side-code">01</span><span class="side-label">Trang chủ</span></button>
+        <button type="button" class="side-link" data-nav="learn"><span class="side-code">02</span><span class="side-label">Học lý thuyết</span></button>
+        <button type="button" class="side-link" data-nav="flashcards"><span class="side-code">03</span><span class="side-label">Flashcards</span></button>
+        <button type="button" class="side-link" data-nav="lab"><span class="side-code">04</span><span class="side-label">Algorithm Lab</span></button>
+        <button type="button" class="side-link" data-nav="practice"><span class="side-code">05</span><span class="side-label">Luyện tập</span></button>
+        <button type="button" class="side-link" data-nav="exam"><span class="side-code">06</span><span class="side-label">Thi thử</span></button>
+        <button type="button" class="side-link" data-nav="mistakes">
+          <span class="side-code">07</span><span class="side-label">Sổ câu sai</span>
+          <span id="nav-mistake-pill" class="nav-count-pill is-hidden">0</span>
+        </button>
+        <button type="button" class="side-link" data-nav="planner"><span class="side-code">08</span><span class="side-label">Lịch học</span></button>
+        <button type="button" class="side-link" data-nav="analytics"><span class="side-code">09</span><span class="side-label">Thống kê</span></button>
+        <button type="button" class="side-link" data-nav="settings"><span class="side-code">10</span><span class="side-label">Cài đặt</span></button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span id="sidebar-footer-subject" style="font-size: 11.5px; color: var(--text-muted); display: block;">MAD101 · PT3</span>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="v2-main-col">
+      <header class="top-header">
+        <div class="header-inner">
+          <div class="mobile-brand">
+            <button id="btn-logo-mobile" type="button" class="brand-btn" aria-label="Về Trang chủ FU Study">
+              <span class="brand-badge">FU<span class="sub">Study</span></span>
+              <span id="mobile-brand-sub" class="brand-title" style="font-size: 13.5px; font-weight: 800;">MAD101 · PT3</span>
+            </button>
+          </div>
+          <div class="header-right" style="margin-left: auto;">
+            <span id="header-mode-badge" class="mode-badge is-hidden"></span>
+            <button id="btn-theme-toggle" type="button" class="btn btn-outline btn-sm" aria-pressed="false">Giao diện tối</button>
+          </div>
+        </div>
+      </header>
+
+      <main id="app-main" class="main-container">
+        <div id="test-mode-banner" class="test-mode-banner is-hidden" role="status">
+          <span style="flex: 1; min-width: 220px;">
+            <strong>CHẾ ĐỘ KIỂM THỬ (?testMode=1)</strong> — Dữ liệu đang lưu ở vùng nhớ kiểm thử tách biệt, hoàn toàn không ảnh hưởng lịch sử, sổ câu sai, flashcards hay bài làm dở thật.
+          </span>
+          <button type="button" id="btn-exit-test-mode" class="btn btn-outline btn-sm">Thoát chế độ kiểm thử</button>
+        </div>
+        <div id="storage-warning-banner" class="storage-banner is-hidden" role="status"></div>
+        <div id="active-exam-return-banner" class="expired-banner is-hidden" role="status">
+          <span id="active-exam-return-text" style="flex: 1; min-width: 200px;"></span>
+          <button type="button" id="btn-return-active-exam" class="btn btn-primary btn-sm">Quay lại bài thi →</button>
+        </div>
+        <div id="expired-notice-banner" class="expired-banner is-hidden" role="status">
+          <span id="expired-notice-text" style="flex: 1; min-width: 200px;"></span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btn-expired-view-result" class="btn btn-primary btn-sm">Xem kết quả</button>
+            <button type="button" id="btn-expired-dismiss" class="btn btn-outline btn-sm">Đóng</button>
+          </div>
+        </div>
+        <div id="view-root">
+          <div class="card card-pad" style="text-align:center; color: var(--text-muted);">Đang tải nền tảng học tập MAD101...</div>
+        </div>
+      </main>
+
+      <footer class="app-footer">
+        FU Study — Nền tảng tự học &amp; luyện thi MAD101 · PT3 (Graphs &amp; Trees, Rosen 7th Ed., ngân hàng lõi FUFLEX). Dữ liệu lưu cục bộ trên trình duyệt.
+      </footer>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation + Expandable Drawer -->
+  <div id="mobile-more-drawer" class="mobile-drawer is-hidden" role="dialog" aria-label="Menu chức năng mở rộng">
+    <div class="mobile-drawer-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong>Chức năng khác</strong>
+        <button type="button" id="btn-close-mobile-drawer" class="btn btn-outline btn-sm">Đóng</button>
+      </div>
+      <div style="margin-bottom:10px;">
+        <select id="mobile-subject-select" class="input-ctrl" style="width:100%; font-size:13px;" aria-label="Chuyển môn học"></select>
+        <select id="mobile-module-select" class="input-ctrl is-hidden" style="width:100%; font-size:13px; margin-top:6px;" aria-label="Chọn học phần"></select>
+      </div>
+      <div class="grid-2" style="gap:8px;">
+        <button type="button" class="btn btn-outline btn-sm" data-nav="subjects">Môn học của tôi</button>
+        <button type="button" class="btn btn-outline btn-sm" data-nav="flashcards">Flashcards</button>
+        <button type="button" class="btn btn-outline btn-sm" data-nav="lab">Algorithm Lab</button>
+        <button type="button" class="btn btn-outline btn-sm" data-nav="practice">Luyện tập</button>
+        <button type="button" class="btn btn-outline btn-sm" data-nav="planner">Lịch học</button>
+        <button type="button" class="btn btn-outline btn-sm" data-nav="analytics">Thống kê</button>
+        <button type="button" class="btn btn-outline btn-sm" data-nav="settings">Cài đặt</button>
+      </div>
+    </div>
+  </div>
+
+  <nav class="mobile-bottom-nav" aria-label="Điều hướng di động">
+    <button type="button" class="mob-tab" data-nav="home">Trang chủ</button>
+    <button type="button" class="mob-tab" data-nav="learn">Học</button>
+    <button type="button" class="mob-tab" data-nav="exam">Thi</button>
+    <button type="button" class="mob-tab" data-nav="mistakes">
+      Câu sai <span id="mobile-mistake-pill" class="nav-count-pill is-hidden">0</span>
+    </button>
+    <button type="button" id="btn-mobile-more" class="mob-tab">Thêm</button>
+  </nav>
+
+  <!-- Confirmation / Choice Modal -->
+  <div id="app-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <h3 id="modal-title" style="margin: 0 0 8px; font-size: 18px; font-weight: 800;">Xác nhận</h3>
+      <div id="modal-body" style="font-size: 14px; color: var(--text-muted); line-height: 1.55;"></div>
+      <div id="modal-actions" style="margin-top: 18px; display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;"></div>
+    </div>
+  </div>
+
+  <div id="app-toast" class="toast is-hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "format": "fu-study-subject-package",
+  "subject": {
+    "id": "PRF192-STUDIO",
+    "code": "PRF192",
+    "name": "Programming Fundamentals (Mẫu Studio)",
+    "version": "1.0.0",
+    "description": "Gói môn học mẫu được tạo theo cấu trúc FU Study Studio V3.1.",
+    "isDemo": false,
+    "isCustom": true
+  },
+  "modules": [
+    {
+      "id": "M1",
+      "code": "M1",
+      "name": "Cơ bản về C & Thuật toán",
+      "bankId": "prf192-studio-m1",
+      "bankVersion": 1,
+      "hasAlgorithmLab": false,
+      "chapters": [
+        { "id": 1, "title": "Phần 1: Biến, Toán tử & Độ phức tạp" }
+      ],
+      "topics": [
+        {
+          "topic": "P1. Biến & Biểu thức trong C",
+          "chapter": 1,
+          "code": "P1",
+          "shortTitle": "Biến & Biểu thức"
+        }
+      ],
+      "lessons": [
+        {
+          "topic": "P1. Biến & Biểu thức trong C",
+          "chapter": 1,
+          "order": 1,
+          "title": "P1. Biến, Phép chia nguyên và Công thức $a^2 + b^2 = c^2$",
+          "summary": "Hiểu cách khai báo biến, phép chia nguyên và hiển thị công thức KaTeX an toàn.",
+          "objectives": [
+            "Phân biệt phép chia nguyên và chia thực trong C.",
+            "Viết được biểu thức toán học với KaTeX."
+          ],
+          "glossary": [
+            { "en": "int", "vi": "Số nguyên", "note": "Thường 4 bytes trên hệ 32/64-bit." }
+          ],
+          "rules": [
+            { "title": "Chia nguyên", "content": "5 / 2 cho kết quả 2 vì cả hai toán hạng đều là int." }
+          ],
+          "workedExample": {
+            "prompt": "Kết quả của `int x = 5 / 2;` là bao nhiêu?",
+            "steps": ["5 và 2 đều là int", "Phần thập phân bị cắt bỏ"],
+            "conclusion": "x = 2."
+          },
+          "commonMistake": {
+            "mistake": "Nhầm 5 / 2 thành 2.5 khi dùng hai số int.",
+            "fix": "Viết 5.0 / 2 nếu cần số thực."
+          }
+        }
+      ],
+      "questions": [
+        {
+          "id": "q_1",
+          "chapter": 1,
+          "topic": "P1. Biến & Biểu thức trong C",
+          "question": "Kết quả của biểu thức `5 / 2` trong ngôn ngữ C là gì?",
+          "options": ["2", "2.5", "3", "1"],
+          "answer": 0,
+          "explanation": "Cả 5 và 2 đều là số nguyên nên phép chia trả về phần nguyên là 2.",
+          "archived": false
+        },
+        {
+          "id": "q_2",
+          "chapter": 1,
+          "topic": "P1. Biến & Biểu thức trong C",
+          "question": "Với tam giác vuông có hai cạnh góc vuông $a = 3, b = 4$, cạnh huyền $c = \\sqrt{a^2 + b^2}$ bằng bao nhiêu?",
+          "options": ["5", "6", "7", "25"],
+          "answer": 0,
+          "explanation": "$\\sqrt{3^2 + 4^2} = \\sqrt{9 + 16} = \\sqrt{25} = 5$.",
+          "archived": false
+        },
+        {
+          "id": "q_3",
+          "chapter": 1,
+          "topic": "P1. Biến & Biểu thức trong C",
+          "question": "Toán tử nào dùng để lấy phần dư của phép chia hai số nguyên trong C?",
+          "options": ["/", "%", "//", "mod"],
+          "answer": 1,
+          "explanation": "Toán tử `%` trả về phần dư của phép chia hai số nguyên.",
+          "archived": false
+        }
+      ],
+      "flashcards": [
+        {
+          "id": "fc_1",
+          "chapter": 1,
+          "topic": "P1. Biến & Biểu thức trong C",
+          "type": "Quy tắc",
+          "front": "Toán tử `%` trong C dùng để làm gì?",
+          "back": "Lấy phần dư của phép chia hai số nguyên.",
+          "example": "7 % 3 == 1"
+        }
+      ],
+      "examConfigs": [
+        {
+          "key": "exam_1",
+          "tag": "M1",
+          "title": "Đề kiểm tra nhanh P1",
+          "description": "2 câu trắc nghiệm cơ bản (10 phút).",
+          "questionCount": 2,
+          "minutes": 10,
+          "selection": { "total": 2, "shuffle": true },
+          "isDefault": true
+        }
+      ],
+      "versionHistory": [
+        { "version": 1, "updatedAt": 1700000000000, "questionCount": 3 }
+      ]
+    }
+  ]
+}

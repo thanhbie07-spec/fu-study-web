@@ -1,0 +1,491 @@
+import { createAppController } from './core/appController.js';
+import { computeRemainingSeconds } from './core/engine.js';
+import { createWorkspaceStorage } from './core/storage.js';
+import { EXAM_WARNING_SECONDS, formatMmSs, syncExamTimersInDom } from './core/timerSync.js';
+import { renderAnalyticsView } from './views/analyticsView.js';
+import { renderFlashcardsView } from './views/flashcardsView.js';
+import { renderHomeView } from './views/homeView.js';
+import { renderLabView } from './views/labView.js';
+import { renderLearnView } from './views/learnView.js';
+import { renderMistakesView } from './views/mistakesView.js';
+import { renderPlannerView } from './views/plannerView.js';
+import {
+  renderActiveSessionView,
+  renderExamHubView,
+  renderExamResultView,
+  renderPracticeHubView,
+  renderPracticeSummaryView
+} from './views/practiceExamView.js';
+import { renderSettingsView } from './views/settingsView.js';
+import { renderStudioView } from './views/studioView.js';
+import { renderSubjectsView } from './views/subjectsView.js';
+
+const isTestMode = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('testMode') === '1';
+const storage = createWorkspaceStorage(undefined, { testMode: isTestMode });
+
+function showToast(message) {
+  const el = document.getElementById('app-toast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.remove('is-hidden');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.add('is-hidden'), 3000);
+}
+
+function closeModal() {
+  const modal = document.getElementById('app-modal');
+  if (!modal) return;
+  modal.classList.add('is-hidden');
+}
+
+function isModalOpen() {
+  const modal = document.getElementById('app-modal');
+  return Boolean(modal && !modal.classList.contains('is-hidden'));
+}
+
+function openModal({ title, html, buttons }) {
+  const modal = document.getElementById('app-modal');
+  const titleEl = document.getElementById('modal-title');
+  const bodyEl = document.getElementById('modal-body');
+  const actionsEl = document.getElementById('modal-actions');
+  if (!modal || !titleEl || !bodyEl || !actionsEl) return;
+
+  titleEl.textContent = title;
+  bodyEl.innerHTML = html;
+  actionsEl.innerHTML = '';
+
+  for (const b of buttons) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `btn btn-sm ${b.cls || 'btn-outline'}`;
+    btn.textContent = b.label;
+    btn.addEventListener('click', () => {
+      closeModal();
+      if (b.onClick) b.onClick();
+    });
+    actionsEl.appendChild(btn);
+  }
+
+  modal.classList.remove('is-hidden');
+}
+
+function updateTimerTick(remSeconds) {
+  syncExamTimersInDom(document, remSeconds);
+}
+
+function syncClockOnResume() {
+  if (!controller) return;
+  if (controller.checkExpiryNow()) return;
+  const timed =
+    controller.state.activeExam && controller.state.activeExam.kind === 'exam'
+      ? controller.state.activeExam
+      : controller.state.activeSession && Number.isFinite(controller.state.activeSession.expiresAt)
+        ? controller.state.activeSession
+        : null;
+  if (timed) {
+    updateTimerTick(computeRemainingSeconds(timed, Date.now()));
+  }
+}
+
+function updateSubjectSwitcherUI(state, bundle) {
+  const subjects = state.catalog.getSubjects();
+  const subSelect = document.getElementById('sidebar-subject-select');
+  const modSelect = document.getElementById('sidebar-module-select');
+  const mobSelect = document.getElementById('mobile-subject-select');
+
+  const subOptionsHtml = subjects
+    .map(s => `<option value="${s.id}" ${s.id === bundle.subjectId ? 'selected' : ''}>${s.code} — ${s.name}</option>`)
+    .join('');
+
+  if (subSelect) subSelect.innerHTML = subOptionsHtml;
+  if (mobSelect) mobSelect.innerHTML = subOptionsHtml;
+
+  const activeSub = state.catalog.getSubject(bundle.subjectId);
+  const mobModSelect = document.getElementById('mobile-module-select');
+  if (activeSub) {
+    const hasMulti = activeSub.modules.length > 1;
+    const modOptsHtml = hasMulti
+      ? activeSub.modules
+          .map(m => `<option value="${m.moduleId}" ${m.moduleId === bundle.moduleId ? 'selected' : ''}>${m.moduleCode} — ${m.moduleName}</option>`)
+          .join('')
+      : '';
+    for (const sel of [modSelect, mobModSelect]) {
+      if (!sel) continue;
+      if (hasMulti) {
+        sel.classList.remove('is-hidden');
+        sel.innerHTML = modOptsHtml;
+      } else {
+        sel.classList.add('is-hidden');
+        sel.innerHTML = '';
+      }
+    }
+  }
+}
+
+let sessionMenuExpanded = false;
+const shortLabels = {
+  subjects: 'Môn học', home: 'Trang chủ', learn: 'Lý thuyết', flashcards: 'Thẻ ôn',
+  lab: 'Mô phỏng', practice: 'Luyện tập', exam: 'Thi thử', mistakes: 'Câu sai',
+  planner: 'Lịch học', analytics: 'Thống kê', settings: 'Cài đặt'
+};
+
+function updateHeaderUI(state, bundle) {
+  const theme = state.workspace.preferences?.theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', theme);
+  document.title = `FU Study — ${bundle.subjectCode} · ${bundle.moduleCode}`;
+
+  const brandSub = document.getElementById('brand-sub-label');
+  if (brandSub) brandSub.textContent = `${bundle.subjectCode} · ${bundle.moduleCode}`;
+  const mobSub = document.getElementById('mobile-brand-sub');
+  if (mobSub) mobSub.textContent = `${bundle.subjectCode} · ${bundle.moduleCode}`;
+  const sideFooter = document.getElementById('sidebar-footer-subject');
+  if (sideFooter) sideFooter.textContent = `${bundle.subjectCode} · ${bundle.moduleCode}`;
+  const appFooter = document.querySelector('.app-footer');
+  if (appFooter) {
+    const bankCount = (bundle.bankQuestions || bundle.allQuestions || []).length;
+    appFooter.textContent = `FU Study — ${bundle.subjectCode} · ${bundle.moduleCode} (${bankCount} câu hỏi). Dữ liệu lưu cục bộ trên trình duyệt.`;
+  }
+
+  const themeBtn = document.getElementById('btn-theme-toggle');
+  if (themeBtn) {
+    themeBtn.textContent = theme === 'dark' ? '☀ Giao diện sáng' : '☾ Giao diện tối';
+    themeBtn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
+    themeBtn.setAttribute('aria-label', theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối');
+  }
+
+  const layout = document.getElementById('v2-layout');
+  if (layout) {
+    layout.classList.toggle('exam-focus-mode', state.subView === 'active_session' && Boolean(state.activeSession));
+  }
+
+  const sidebar = document.getElementById('desktop-sidebar');
+  if (sidebar) {
+    const inSession = layout?.classList.contains('exam-focus-mode');
+    if (!inSession) sessionMenuExpanded = false;
+    const compact = inSession ? !sessionMenuExpanded : Boolean(state.workspace.preferences?.sidebarCollapsed);
+    sidebar.classList.toggle('collapsed', compact);
+    const toggle = document.getElementById('btn-sidebar-collapse');
+    toggle.textContent = compact ? '☰ Mở' : '«';
+    toggle.title = compact ? 'Mở rộng menu' : 'Thu gọn menu';
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.setAttribute('aria-expanded', String(!compact));
+    sidebar.querySelectorAll('.side-link').forEach(btn => {
+      const label = btn.querySelector('.side-label').textContent.trim();
+      btn.dataset.shortLabel = shortLabels[btn.dataset.nav] || label;
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    });
+  }
+
+  // Hide nav items that current subject/module doesn't have
+  const navRules = {
+    learn: bundle.lessons.length > 0,
+    flashcards: bundle.flashcards.length > 0,
+    lab: bundle.hasAlgorithmLab,
+    practice: bundle.allQuestions.length > 0,
+    exam: bundle.allQuestions.length > 0
+  };
+  document.querySelectorAll('[data-nav]').forEach(btn => {
+    const target = btn.dataset.nav;
+    const isActive = target === state.tab;
+    btn.classList.toggle('active', isActive);
+    if (target in navRules) {
+      btn.classList.toggle('is-hidden', !navRules[target]);
+    }
+  });
+
+  updateSubjectSwitcherUI(state, bundle);
+
+  const drawer = document.getElementById('mobile-more-drawer');
+  if (drawer) {
+    drawer.classList.toggle('is-hidden', !state.mobileDrawerOpen);
+  }
+
+  const needsCount = Object.values(state.progress.mistakeBook || {}).filter(m => m.status === 'needs_review').length;
+  for (const id of ['nav-mistake-pill', 'mobile-mistake-pill']) {
+    const pill = document.getElementById(id);
+    if (!pill) continue;
+    pill.textContent = String(needsCount);
+    pill.classList.toggle('is-hidden', needsCount === 0);
+  }
+
+  const modeBadge = document.getElementById('header-mode-badge');
+  if (modeBadge) {
+    if (state.subView === 'active_session' && state.activeSession) {
+      modeBadge.textContent = state.activeSession.shortBadge || state.activeSession.title;
+      modeBadge.classList.remove('is-hidden');
+    } else if (state.subView === 'studio' && state.studio) {
+      modeBadge.textContent = 'Soạn nội dung (Studio)';
+      modeBadge.classList.remove('is-hidden');
+    } else if (state.subView === 'exam_result' && state.currentReview) {
+      modeBadge.textContent = 'Chữa bài';
+      modeBadge.classList.remove('is-hidden');
+    } else {
+      modeBadge.textContent = '';
+      modeBadge.classList.add('is-hidden');
+    }
+  }
+
+  const testBanner = document.getElementById('test-mode-banner');
+  if (testBanner) {
+    testBanner.classList.toggle('is-hidden', !isTestMode);
+  }
+
+  const storageStatus = storage.getStorageStatus();
+  const banner = document.getElementById('storage-warning-banner');
+  if (banner) {
+    if (!storageStatus.ok && storageStatus.warningMessage) {
+      banner.textContent = storageStatus.warningMessage;
+      banner.classList.remove('is-hidden');
+    } else {
+      banner.classList.add('is-hidden');
+    }
+  }
+
+  const returnBanner = document.getElementById('active-exam-return-banner');
+  const returnText = document.getElementById('active-exam-return-text');
+  if (returnBanner && returnText) {
+    const showReturn = Boolean(state.activeExam) && !(state.subView === 'active_session' && state.activeSession?.kind === 'exam');
+    if (showReturn) {
+      const exBundle = state.catalog.getBundleByScopeKey(state.activeExam.scopeKey) || bundle;
+      const rem = computeRemainingSeconds(state.activeExam, Date.now());
+      returnText.innerHTML = `Đang thi dở <strong>[${exBundle.subjectCode} · ${exBundle.moduleCode}]</strong> ${state.activeExam.title} <span data-exam-timer-banner="return_banner" class="${rem <= EXAM_WARNING_SECONDS ? 'timer-inline-warning' : ''}">• Còn <strong data-exam-timer-digits="return_banner">${formatMmSs(rem)}</strong></span>`;
+      returnBanner.classList.remove('is-hidden');
+    } else {
+      returnBanner.classList.add('is-hidden');
+    }
+  }
+
+  const expiredBanner = document.getElementById('expired-notice-banner');
+  const expiredText = document.getElementById('expired-notice-text');
+  if (expiredBanner && expiredText) {
+    if (state.expiredNotice) {
+      expiredText.textContent = state.expiredNotice.message;
+      expiredBanner.classList.remove('is-hidden');
+    } else {
+      expiredBanner.classList.add('is-hidden');
+    }
+  }
+}
+
+let controller = null;
+
+function render(state) {
+  if (!controller) return;
+  const bundle = controller.getCurrentBundle();
+  updateHeaderUI(state, bundle);
+  const root = document.getElementById('view-root');
+  if (!root) return;
+
+  const nowMs = Date.now();
+  const { actions } = controller;
+
+  if (state.subView === 'active_session' && state.activeSession) {
+    const sessBundle = state.catalog.getBundleByScopeKey(state.activeSession.scopeKey) || bundle;
+    const sessProgress = state.workspace.progressByScope?.[sessBundle.scopeKey] || state.progress;
+    renderActiveSessionView(root, {
+      session: state.activeSession,
+      progress: sessProgress,
+      bundle: sessBundle,
+      nowMs,
+      actions
+    });
+    return;
+  }
+
+  if (state.subView === 'exam_result' && state.currentReview) {
+    const examBundle = state.currentReview.examBundle || bundle;
+    const examProgress = state.workspace.progressByScope?.[examBundle.scopeKey] || state.progress;
+    renderExamResultView(root, {
+      examRecord: state.currentReview.examRecord,
+      filter: state.currentReview.filter,
+      isLegacy: state.currentReview.isLegacy,
+      progress: examProgress,
+      bundle: examBundle,
+      actions
+    });
+    return;
+  }
+
+  if (state.subView === 'practice_summary' && state.practiceSummary) {
+    renderPracticeSummaryView(root, {
+      summary: state.practiceSummary,
+      bundle,
+      actions
+    });
+    return;
+  }
+
+  if (state.subView === 'studio' && state.studio) {
+    renderStudioView(root, {
+      studio: state.studio,
+      workspace: state.workspace,
+      catalog: state.catalog,
+      activeExam: state.activeExam,
+      actions
+    });
+    return;
+  }
+
+  if (state.tab === 'subjects') {
+    renderSubjectsView(root, {
+      workspace: state.workspace,
+      catalog: state.catalog,
+      activeExam: state.activeExam,
+      actions
+    });
+  } else if (state.tab === 'home') {
+    renderHomeView(root, {
+      progress: state.progress,
+      activeSession: state.activeSession,
+      expiredNotice: state.expiredNotice,
+      bundle,
+      bankContext: controller.getBankContext(),
+      nowMs,
+      actions
+    });
+  } else if (state.tab === 'learn') {
+    renderLearnView(root, { progress: state.progress, selectedTopic: state.selectedTopic, bundle, actions });
+  } else if (state.tab === 'flashcards') {
+    renderFlashcardsView(root, { progress: state.progress, flashcardState: state.flashcardState, bundle, nowMs, actions });
+  } else if (state.tab === 'lab') {
+    renderLabView(root, {
+      labState: state.labState,
+      onUpdateLab: patch => {
+        state.labState = { ...state.labState, ...patch };
+        render(state);
+      }
+    });
+  } else if (state.tab === 'practice') {
+    renderPracticeHubView(root, {
+      activeSession: state.activeSession,
+      bundle,
+      nowMs,
+      practiceDraftSelection: state.practiceSelection,
+      actions
+    });
+  } else if (state.tab === 'exam') {
+    renderExamHubView(root, {
+      progress: state.progress,
+      activeSession: state.activeSession,
+      customExamDraft: state.customExamDraft,
+      examBuilder: state.examBuilder,
+      bundle,
+      isTestMode,
+      nowMs,
+      actions
+    });
+  } else if (state.tab === 'mistakes') {
+    renderMistakesView(root, {
+      progress: state.progress,
+      filter: state.mistakeFilter,
+      expandedIds: state.expandedMistakeIds,
+      bundle,
+      actions
+    });
+  } else if (state.tab === 'planner') {
+    renderPlannerView(root, { progress: state.progress, bundle, nowMs, actions });
+  } else if (state.tab === 'analytics') {
+    renderAnalyticsView(root, {
+      progress: state.progress,
+      legacyHistory: bundle.hasLegacyFuflexHistory ? storage.loadLegacyFuflexHistory() : [],
+      bundle,
+      nowMs,
+      actions
+    });
+  } else if (state.tab === 'settings') {
+    renderSettingsView(root, {
+      workspace: state.workspace,
+      progress: state.progress,
+      bundle,
+      isTestMode,
+      actions
+    });
+  }
+}
+
+controller = createAppController({
+  storage,
+  now: () => Date.now(),
+  setIntervalFn: (fn, ms) => window.setInterval(fn, ms),
+  clearIntervalFn: id => window.clearInterval(id),
+  ui: {
+    render,
+    showToast,
+    openModal,
+    closeModal,
+    isModalOpen,
+    updateTimerTick
+  }
+});
+
+function initApp() {
+  document.getElementById('btn-logo-home')?.addEventListener('click', () => controller.actions.navigate('home'));
+  document.getElementById('btn-logo-mobile')?.addEventListener('click', () => controller.actions.navigate('home'));
+  document.getElementById('btn-sidebar-collapse')?.addEventListener('click', () => {
+    if (controller.isInActiveWorkspace()) {
+      sessionMenuExpanded = !sessionMenuExpanded;
+      updateHeaderUI(controller.state, controller.getCurrentBundle());
+    } else {
+      controller.actions.toggleSidebar();
+    }
+  });
+  document.getElementById('btn-theme-toggle')?.addEventListener('click', () => controller.actions.toggleTheme());
+  document.getElementById('btn-mobile-more')?.addEventListener('click', () => controller.actions.toggleMobileDrawer(true));
+  document.getElementById('btn-close-mobile-drawer')?.addEventListener('click', () => controller.actions.toggleMobileDrawer(false));
+
+  document.getElementById('sidebar-subject-select')?.addEventListener('change', e => {
+    controller.actions.selectSubjectModule(e.target.value, null);
+  });
+  document.getElementById('sidebar-module-select')?.addEventListener('change', e => {
+    controller.actions.selectSubjectModule(controller.state.workspace.selectedSubjectId, e.target.value);
+  });
+  document.getElementById('mobile-subject-select')?.addEventListener('change', e => {
+    controller.actions.selectSubjectModule(e.target.value, null);
+  });
+  document.getElementById('mobile-module-select')?.addEventListener('change', e => {
+    controller.actions.selectSubjectModule(controller.state.workspace.selectedSubjectId, e.target.value);
+  });
+
+  document.querySelectorAll('[data-nav]').forEach(btn => {
+    btn.addEventListener('click', () => controller.actions.navigate(btn.dataset.nav));
+  });
+
+  document.getElementById('btn-exit-test-mode')?.addEventListener('click', () => {
+    window.location.href = './';
+  });
+
+  document.getElementById('btn-return-active-exam')?.addEventListener('click', () => {
+    controller.actions.resumeGlobalActiveExam();
+  });
+
+  document.getElementById('btn-expired-view-result')?.addEventListener('click', () => {
+    controller.actions.openExpiredNoticeResult();
+  });
+  document.getElementById('btn-expired-dismiss')?.addEventListener('click', () => {
+    controller.actions.dismissExpiredNotice();
+  });
+
+  document.addEventListener('keydown', e => {
+    const isInputFocused = Boolean(e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName));
+    controller.handleKeydown(e.key, isInputFocused);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncClockOnResume();
+    }
+  });
+  window.addEventListener('focus', syncClockOnResume);
+  window.addEventListener('pageshow', syncClockOnResume);
+  window.addEventListener('resize', syncClockOnResume);
+
+  controller.init();
+  document.body.dataset.appReady = '1';
+}
+
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', initApp, { once: true });
+} else {
+  initApp();
+}
