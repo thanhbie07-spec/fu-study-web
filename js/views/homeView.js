@@ -14,7 +14,7 @@ import { EXAM_WARNING_SECONDS, formatMmSs } from '../core/timerSync.js';
 
 export function renderHomeView(
   root,
-  { progress, activeSession, expiredNotice = null, bundle = DEFAULT_MAD101_BUNDLE, bankContext = null, nowMs, actions }
+  { progress, progressByScope = {}, activeSession, expiredNotice = null, bundle = DEFAULT_MAD101_BUNDLE, bankContext = null, nowMs, actions }
 ) {
   const stats = computeProgressStats(progress, bundle);
   const fcStats =
@@ -264,6 +264,27 @@ export function renderHomeView(
         </details>`
       : '';
 
+  const attempts = Object.entries(progressByScope).flatMap(([scope, data]) =>
+    ['exam','practice'].flatMap(kind =>
+      (kind === 'exam' ? data.examHistory || [] : data.practiceSessions || [])
+        .map((record,index) => ({scope,kind,record,index}))
+        .filter(a => a.record?.details?.length)
+    )).sort((a,b) => b.record.submittedAt - a.record.submittedAt);
+  const historyHtml = `
+    <section class="card card-pad" id="attempt-history" tabindex="-1">
+      <h2 style="margin:0 0 8px;font-size:18px">Lịch sử làm bài (${attempts.length})</h2>
+      <div style="max-height:360px;overflow:auto">
+        ${attempts.map(({scope,kind,record},i)=>`
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid var(--border);padding:12px 0">
+            <div style="flex:1 1 210px;overflow-wrap:anywhere">
+              <strong>${kind==='exam'?'Thi thử':'Luyện tập'} · ${escapeHtml(scope.replace('::',' · '))}</strong>
+              <div>${escapeHtml(record.title || 'Bài làm')}</div>
+              <small>${new Date(record.submittedAt).toLocaleString('vi-VN')} · Đúng ${Number(record.correctCount)}/${record.details.length}</small>
+            </div>
+            <button class="btn btn-outline btn-sm" data-attempt="${i}">Xem lại</button>
+          </div>`).join('') || 'Chưa có bài đã nộp hoặc lượt luyện đã kết thúc trên trình duyệt này.'}
+      </div>
+    </section>`;
   const bankGeneratorHtml = `
     <section class="card card-pad" id="bank-generator-section">
       <div style="display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
@@ -426,7 +447,9 @@ export function renderHomeView(
           </div>
         </section>
 
+        <button class="btn btn-outline" id="go-history">Lịch sử làm bài (${attempts.length}) ↓</button>
         ${bankGeneratorHtml}
+        ${historyHtml}
 
         <section class="card card-pad">
           <h2 style="margin: 0 0 12px; font-size: 16px; font-weight: 800;">Tiến độ thực tế</h2>
@@ -539,6 +562,15 @@ export function renderHomeView(
   root.querySelector('#home-discard-draft-btn')?.addEventListener('click', () => {
     actions.discardActiveSession();
   });
+  root.querySelector('#go-history')?.addEventListener('click', () => {
+    const section = root.querySelector('#attempt-history');
+    section.focus();
+    section.scrollIntoView({block:'center'});
+  });
+  root.querySelectorAll('[data-attempt]').forEach(btn=>btn.addEventListener('click',()=>{
+    const {scope,kind,index} = attempts[Number(btn.dataset.attempt)];
+    actions.openSavedAttempt(scope,kind,index);
+  }));
   root.querySelector('#home-open-latest-exam')?.addEventListener('click', () => actions.openExamHistory(0));
   root.querySelector('#home-start-std-exam')?.addEventListener('click', e => actions.startExam(e.currentTarget.dataset.mode));
   root.querySelector('#home-start-practice-fallback')?.addEventListener('click', () => actions.startPractice({ topics: [], count: Math.min(10, bundle.allQuestions.length) }));

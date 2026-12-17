@@ -386,7 +386,22 @@ export function createAppController({
     stopTimer();
     try {
       const sessBundle = getBundleForSession(session);
-      const summary = buildPracticeSummary(session, sessBundle, reason, now());
+      const endedAt = now();
+      const summary = buildPracticeSummary(session, sessBundle, reason, endedAt);
+      // Keep original shuffled options and answers, without updating exam scores.
+      const record = gradeExamSession({
+        ...session, scopeKey: sessBundle.scopeKey,
+        expiresAt: session.expiresAt ?? endedAt,
+        durationSeconds: session.durationSeconds || summary.spentSeconds
+      }, sessBundle.resolvedQuestionsById, { nowMs: endedAt, reason });
+      record.kind = 'practice';
+      record.spentSeconds = summary.spentSeconds;
+      summary.attemptId = record.attemptId;
+      const prev = ensureScopeProgress(state.workspace, sessBundle);
+      const past = prev.practiceSessions || [];
+      persistScopeProgress({ ...prev, practiceSessions: [
+        record, ...past.filter(r => r.attemptId !== record.attemptId)
+      ] }, sessBundle.scopeKey);
       clearCurrentPracticeDraft(sessBundle.scopeKey);
       state.practiceSummary = summary;
       state.tab = 'practice';
@@ -1549,19 +1564,7 @@ export function createAppController({
     },
 
     finishPractice() {
-      const session = state.activeSession;
-      const targetScopeKey = session?.kind === 'practice'
-        ? (session.scopeKey || getCurrentBundle().scopeKey)
-        : getCurrentBundle().scopeKey;
-      if (session?.kind === 'practice' && session.bankConfig) {
-        finalizeTimedPractice('manual');
-        return;
-      }
-      stopTimer();
-      clearCurrentPracticeDraft(targetScopeKey);
-      state.subView = null;
-      safeUi.showToast('Đã kết thúc lượt luyện tập.');
-      safeUi.render(state);
+      if (state.activeSession?.kind === 'practice') finalizeTimedPractice('manual');
     },
 
     confirmSubmitExam() {
@@ -1608,6 +1611,21 @@ export function createAppController({
       const key = String(normId);
       state.expandedMistakeIds[key] = !state.expandedMistakeIds[key];
       safeUi.render(state);
+    },
+
+    openSavedAttempt(scopeKey, kind, index) {
+      const bundle = state.catalog.getBundleByScopeKey(scopeKey);
+      const progress = state.workspace.progressByScope?.[scopeKey];
+      const list = kind === 'practice' ? progress?.practiceSessions : progress?.examHistory;
+      const rec = list?.[index];
+      if (!bundle || !rec?.details?.length) {
+        safeUi.showToast('Không tìm thấy chi tiết bài làm trên trình duyệt này.');
+        return false;
+      }
+      state.currentReview = { examRecord: rec, examBundle: bundle, filter: 'all', isLegacy: false };
+      state.subView = 'exam_result';
+      safeUi.render(state);
+      return true;
     },
 
     openExamHistory(idx) {

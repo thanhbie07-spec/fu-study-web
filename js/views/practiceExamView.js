@@ -559,6 +559,11 @@ export function renderActiveSessionView(
         <div style="margin-top: 14px;">
           <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px;">Danh sách câu hỏi</div>
           <div class="palette-grid">${paletteHtml}</div>
+          <div style="font-size:12px;display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+            <span><span style="color:#3986ed">■</span> Đã chọn</span>
+            ${isExam ? '' : '<span><span style="color:#16a566">■</span> Đúng</span><span><span style="color:#ef4444">■</span> Sai</span>'}
+            <span>□ Chưa chọn</span>
+          </div>
           ${pendingNoteHtml}
         </div>
         ${sidebarFooterBtn}
@@ -629,6 +634,7 @@ export function renderExamResultView(
   root,
   { examRecord, filter, isLegacy = false, progress, bundle = DEFAULT_MAD101_BUNDLE, actions }
 ) {
+  const reviewMode = examRecord.kind === 'practice' ? 'practice' : 'exam';
   const reviewScopeKey = examRecord.scopeKey || bundle.scopeKey;
   const wrongOrBlankIds = examRecord.details.filter(d => !d.isCorrect).map(d => d.questionId);
   const qLookup = bundle.resolvedQuestionsById || bundle.allQuestionsById;
@@ -799,15 +805,15 @@ export function renderExamResultView(
     <section class="card card-pad" style="margin-bottom: 18px;">
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border);">
         <div>
-          <span class="status-pill ${isLegacy ? 'pill-slate' : 'pill-green'}">${isLegacy ? 'Lịch sử FUFLEX cũ (Chỉ đọc)' : `Hoàn thành bài thi • ${escapeHtml(bundle.subjectCode)} · ${escapeHtml(bundle.moduleCode)}`}</span>
+          <span class="status-pill ${isLegacy ? 'pill-slate' : 'pill-green'}">${isLegacy ? 'Lịch sử FUFLEX cũ (Chỉ đọc)' : `${reviewMode === 'practice' ? 'Xem lại lượt luyện' : 'Hoàn thành bài thi'} • ${escapeHtml(bundle.subjectCode)} · ${escapeHtml(bundle.moduleCode)}`}</span>
           ${examRecord.variantCode ? `<span class="status-pill pill-blue">Mã đề ${escapeHtml(examRecord.variantCode)} (v${examRecord.templateVersion || 1})</span>` : ''}
-          <h1 style="margin: 6px 0 4px; font-size: 22px; font-weight: 800;">${examRecord.title}</h1>
+          <h1 style="margin: 6px 0 4px; font-size: 22px; font-weight: 800;">${escapeHtml(examRecord.title)}</h1>
           <div style="font-size: 12.5px; color: var(--text-muted);">Nộp lúc: ${timestampText} • Thời gian làm: ${spentText}</div>
         </div>
 
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
           <div class="card" style="padding: 10px 16px; text-align: center; background: var(--surface-alt); border-color: var(--fpt-blue);">
-            <div style="font-size: 11px; font-weight: 700; color: var(--text-muted);">ĐIỂM SỐ</div>
+            <div style="font-size: 11px; font-weight: 700; color: var(--text-muted);">${reviewMode === 'practice' ? 'ĐIỂM THAM KHẢO' : 'ĐIỂM SỐ'}</div>
             <div style="font-size: 26px; font-weight: 900; color: var(--text);">${examRecord.score10.toFixed(2)} / 10</div>
           </div>
           <div class="card" style="padding: 10px 14px; text-align: center;">
@@ -843,11 +849,12 @@ export function renderExamResultView(
                  <button type="button" id="btn-bank-retry-same-qs" class="btn btn-outline btn-sm">Làm lại đề này</button>`
               : ''
           }
-          <button type="button" id="btn-back-practice-hub" class="btn btn-outline btn-sm">← Về trang thi</button>
+          <button type="button" id="btn-back-practice-hub" class="btn btn-outline btn-sm">← Về trang chủ</button>
         </div>
       </div>
     </section>
 
+    ${reviewMode === 'practice' ? '<p>Điểm tham khảo tính theo tất cả đáp án đã chọn, kể cả câu chưa bấm kiểm tra. Kết quả này không cộng vào điểm thi thử.</p>' : ''}
     ${pendingResultNoteHtml}
     <section>${reviewCards}</section>
   `;
@@ -865,16 +872,16 @@ export function renderExamResultView(
   });
 
   root.querySelector('#btn-bank-new-same-cfg')?.addEventListener('click', () => {
-    actions.generateNewBankWithSameConfig(examRecord.bankConfig, 'exam', reviewScopeKey);
+    actions.generateNewBankWithSameConfig(examRecord.bankConfig, reviewMode, reviewScopeKey);
   });
 
   root.querySelector('#btn-bank-retry-same-qs')?.addEventListener('click', () => {
     const qIds = examRecord.questionIds || examRecord.details.map(d => d.questionId);
-    actions.restartSameBankQuestions(qIds, examRecord.bankConfig, 'exam', reviewScopeKey);
+    actions.restartSameBankQuestions(qIds, examRecord.bankConfig, reviewMode, reviewScopeKey);
   });
 
   root.querySelector('#btn-back-practice-hub')?.addEventListener('click', () => {
-    actions.navigate('exam', { scopeKey: reviewScopeKey });
+    actions.navigate('home');
   });
 
   renderMathIn(root);
@@ -917,11 +924,15 @@ export function renderPracticeSummaryView(root, { summary, actions }) {
             ? `<button type="button" id="btn-prac-review-mistakes" class="btn btn-primary btn-sm">Ôn ${summary.wrongIds.length} câu vừa sai →</button>`
             : ''
         }
+        <button type="button" id="review-practice" class="btn btn-blue btn-sm">Xem lại từng câu và lời giải</button>
         <button type="button" id="btn-prac-back-home" class="btn btn-outline btn-sm">← Về Trang chủ</button>
       </div>
     </section>
   `;
 
+  root.querySelector('#review-practice')?.addEventListener('click', () => {
+    actions.openSavedAttempt(summary.scopeKey, 'practice', 0);
+  });
   root.querySelector('#btn-prac-new-same-cfg')?.addEventListener('click', () => {
     actions.generateNewBankWithSameConfig(summary.bankConfig, 'practice', summary.scopeKey);
   });

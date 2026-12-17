@@ -872,13 +872,13 @@ select:focus-visible {
 }
 
 .palette-btn.answered {
-  background: var(--fpt-blue);
+  background: #1764ce;
   border-color: var(--fpt-blue);
   color: #fff;
 }
 
 .palette-btn.correct {
-  background: var(--fpt-green);
+  background: #087743;
   border-color: var(--fpt-green);
   color: #fff;
 }
@@ -1207,7 +1207,7 @@ select:focus-visible {
   color: var(--text);
 }
 
-[data-theme="dark"] .palette-btn {
+[data-theme="dark"] .palette-btn:not(.answered):not(.correct):not(.wrong) {
   background: var(--surface-alt);
   border-color: var(--border);
   color: var(--text);

@@ -340,6 +340,7 @@ function render(state) {
       activeSession: state.activeSession,
       expiredNotice: state.expiredNotice,
       bundle,
+      progressByScope: state.workspace.progressByScope,
       bankContext: controller.getBankContext(),
       nowMs,
       actions
