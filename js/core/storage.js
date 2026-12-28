@@ -14,6 +14,7 @@ import {
   createCatalog,
   DEFAULT_MAD101_BUNDLE,
   makeScopeKey,
+  validateCustomModule,
   validateSubjectPackage
 } from './subjectCatalog.js';
 
@@ -27,8 +28,10 @@ export const SUBJECT_ID = 'MAD101';
 
 export const V3_STATE_KEY = 'fu_study_v3_state';
 export const V3_ACTIVE_EXAM_KEY = 'fu_study_v3_active_exam';
+export const V3_PRACTICE_DRAFTS_KEY = 'fu_study_v3_practice_drafts';
 export const TEST_V3_STATE_KEY = 'fu_study_test_v3_state';
 export const TEST_V3_ACTIVE_EXAM_KEY = 'fu_study_test_v3_active_exam';
+export const TEST_V3_PRACTICE_DRAFTS_KEY = 'fu_study_test_v3_practice_drafts';
 
 function isPlainObject(val) {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
@@ -139,6 +142,30 @@ function normalizeQuestionKeyedMap(rawMap, mapEntry = v => v, questionsById = AL
   return out;
 }
 
+const VALID_CAUSE_KEYS = new Set(['chua_hieu', 'tinh_nham', 'doc_nham', 'thieu_thoi_gian']);
+function sanitizeAttemptErrorCauses(raw) {
+  if (!isPlainObject(raw)) return {};
+  const out = {};
+  for (const [attemptId, qMap] of Object.entries(raw)) {
+    if (!attemptId || !isPlainObject(qMap)) continue;
+    const cleanMap = {};
+    for (const [qId, entry] of Object.entries(qMap)) {
+      if (!qId || !isPlainObject(entry)) continue;
+      const cause = entry.cause === null || entry.cause === '' || entry.cause === undefined
+        ? null
+        : VALID_CAUSE_KEYS.has(String(entry.cause))
+          ? String(entry.cause)
+          : undefined;
+      if (cause === undefined) continue;
+      const updatedAt = Number(entry.updatedAt);
+      if (!Number.isFinite(updatedAt)) continue;
+      cleanMap[qId] = { cause, updatedAt };
+    }
+    if (Object.keys(cleanMap).length > 0) out[attemptId] = cleanMap;
+  }
+  return out;
+}
+
 export function migrateProgressToV2(parsed, bundle = DEFAULT_MAD101_BUNDLE) {
   const empty = createEmptyProgress(bundle);
   if (!isPlainObject(parsed)) return empty;
@@ -156,11 +183,15 @@ export function migrateProgressToV2(parsed, bundle = DEFAULT_MAD101_BUNDLE) {
       (m, normId) => (isPlainObject(m) ? { ...m, questionId: normId } : m),
       qById
     ),
+    tombstones: isPlainObject(parsed.tombstones) ? parsed.tombstones : {},
+    starTimes: normalizeQuestionKeyedMap(parsed.starTimes, v => Number(v) || 0, qById),
     starred: normalizeQuestionKeyedMap(parsed.starred, v => v, qById),
     examLatest: normalizeQuestionKeyedMap(parsed.examLatest, v => v, qById),
     practiceLatest: normalizeQuestionKeyedMap(parsed.practiceLatest, v => v, qById),
     examHistory: Array.isArray(parsed.examHistory) ? parsed.examHistory : [],
     practiceSessions: Array.isArray(parsed.practiceSessions) ? parsed.practiceSessions : [],
+    questionNotes: isPlainObject(parsed.questionNotes) ? parsed.questionNotes : {},
+    attemptErrorCauses: sanitizeAttemptErrorCauses(parsed.attemptErrorCauses),
     flashcards: isPlainObject(parsed.flashcards) ? parsed.flashcards : {},
     savedCustomExams: Array.isArray(parsed.savedCustomExams) ? parsed.savedCustomExams : [],
     examTemplates: Array.isArray(parsed.examTemplates) ? parsed.examTemplates : [],
@@ -169,6 +200,7 @@ export function migrateProgressToV2(parsed, bundle = DEFAULT_MAD101_BUNDLE) {
       : empty.studyPlan,
     dailyChecklist: isPlainObject(parsed.dailyChecklist) ? parsed.dailyChecklist : {},
     activityLog: isPlainObject(parsed.activityLog) ? parsed.activityLog : {},
+    recentDraws: Array.isArray(parsed.recentDraws) ? parsed.recentDraws.slice(0, 3) : [],
     preferences: isPlainObject(parsed.preferences)
       ? { ...empty.preferences, ...parsed.preferences }
       : empty.preferences,
@@ -428,7 +460,8 @@ export function exportWorkspaceBackupPayload(workspace) {
         importedPackages: Array.isArray(workspace.importedPackages) ? workspace.importedPackages : [],
         customModulesBySubject: isPlainObject(workspace.customModulesBySubject) ? workspace.customModulesBySubject : {},
         studioDrafts: isPlainObject(workspace.studioDrafts) ? workspace.studioDrafts : {},
-        progressByScope: isPlainObject(workspace.progressByScope) ? workspace.progressByScope : {}
+        progressByScope: isPlainObject(workspace.progressByScope) ? workspace.progressByScope : {},
+        bankGeneratorConfigByScope: isPlainObject(workspace.bankGeneratorConfigByScope) ? workspace.bankGeneratorConfigByScope : {}
       }
     },
     null,
@@ -481,22 +514,67 @@ export function validateWorkspaceBackupPayload(jsonText) {
       if (seenIds.has(rawPkg.subject.id)) {
         return { valid: false, error: `Gói môn tự nhập #${i + 1} bị trùng mã môn "${rawPkg.subject.id}".` };
       }
+      const pkgCheck = validateSubjectPackage(rawPkg, [...seenIds]);
+      if (!pkgCheck.valid) {
+        return {
+          valid: false,
+          error: `Gói môn tự nhập #${i + 1} ("${rawPkg.subject.code || rawPkg.subject.id}") không hợp lệ: ${pkgCheck.errors[0] || 'sai schema hoặc trùng ID.'}`
+        };
+      }
       seenIds.add(rawPkg.subject.id);
-      validPackages.push(rawPkg);
+      validPackages.push(pkgCheck.packageData);
     }
 
-    const customModulesBySubject = isPlainObject(rawWs.customModulesBySubject) ? rawWs.customModulesBySubject : {};
+    const rawCustomMods = isPlainObject(rawWs.customModulesBySubject) ? rawWs.customModulesBySubject : {};
+    const customModulesBySubject = {};
+    for (const [subId, mods] of Object.entries(rawCustomMods)) {
+      if (!Array.isArray(mods)) {
+        return { valid: false, error: `Danh sách học phần tự soạn của "${subId}" không hợp lệ.` };
+      }
+      const seenModIds = subId === 'MAD101' ? ['PT3', 'FE', 'ALL'] : [];
+      for (let mIdx = 0; mIdx < mods.length; mIdx++) {
+        const modCheck = validateCustomModule(mods[mIdx], seenModIds, {
+          forbiddenModuleIds: subId === 'MAD101' ? ['PT3', 'FE', 'ALL'] : []
+        });
+        if (!modCheck.valid) {
+          return {
+            valid: false,
+            error: `Học phần tự soạn #${mIdx + 1} của "${subId}" không hợp lệ: ${modCheck.errors[0] || 'sai schema.'}`
+          };
+        }
+        seenModIds.push(mods[mIdx].id);
+      }
+      customModulesBySubject[subId] = mods;
+    }
+
+    if (rawWs.studioDrafts !== undefined && !isPlainObject(rawWs.studioDrafts)) {
+      return { valid: false, error: 'Dữ liệu studioDrafts không phải đối tượng hợp lệ.' };
+    }
     const studioDrafts = isPlainObject(rawWs.studioDrafts) ? rawWs.studioDrafts : {};
+    for (const [dKey, dVal] of Object.entries(studioDrafts)) {
+      if (!isPlainObject(dVal) || !isPlainObject(dVal.packageData)) {
+        return { valid: false, error: `Bản nháp Studio "${dKey}" không hợp lệ về cấu trúc.` };
+      }
+    }
     const catalog = createCatalog(validPackages, customModulesBySubject);
     const normalizedProgressByScope = {};
     let totalExams = 0;
     let totalMistakes = 0;
     let totalFlashcards = 0;
 
+    if (rawWs.progressByScope !== undefined && !isPlainObject(rawWs.progressByScope)) {
+      return { valid: false, error: 'Dữ liệu progressByScope không phải đối tượng hợp lệ.' };
+    }
     if (isPlainObject(rawWs.progressByScope)) {
       for (const [scopeKey, rawProg] of Object.entries(rawWs.progressByScope)) {
         const bundle = catalog.getBundleByScopeKey(scopeKey);
         if (!bundle || !isPlainObject(rawProg)) continue;
+        if (rawProg.examHistory !== undefined && !Array.isArray(rawProg.examHistory)) {
+          return { valid: false, error: `Lịch sử thi của "${scopeKey}" không hợp lệ (cần mảng).` };
+        }
+        if (rawProg.practiceSessions !== undefined && !Array.isArray(rawProg.practiceSessions)) {
+          return { valid: false, error: `Lịch sử luyện của "${scopeKey}" không hợp lệ (cần mảng).` };
+        }
         const norm = migrateProgressToV2(rawProg, bundle);
         normalizedProgressByScope[scopeKey] = norm;
         totalExams += norm.examHistory.length;
@@ -522,6 +600,7 @@ export function validateWorkspaceBackupPayload(jsonText) {
       customModulesBySubject,
       studioDrafts,
       progressByScope: normalizedProgressByScope,
+      bankGeneratorConfigByScope: isPlainObject(rawWs.bankGeneratorConfigByScope) ? rawWs.bankGeneratorConfigByScope : {},
       practiceDraftsByScope: {},
       migration: { fromV2Done: true, migratedAt: Date.now() }
     };
@@ -548,9 +627,11 @@ export function createWorkspaceStorage(backendOrEnv, options = {}) {
   const isTestMode = Boolean(options?.testMode || (isPlainObject(backendOrEnv) && backendOrEnv.testMode));
   const stateKey = isTestMode ? TEST_V3_STATE_KEY : V3_STATE_KEY;
   const activeExamKey = isTestMode ? TEST_V3_ACTIVE_EXAM_KEY : V3_ACTIVE_EXAM_KEY;
+  const practiceDraftsKey = isTestMode ? TEST_V3_PRACTICE_DRAFTS_KEY : V3_PRACTICE_DRAFTS_KEY;
 
   let memoryWorkspace = null;
   let memoryActiveExam = undefined;
+  let lastSavedWorkspaceJson = null;
   let status = { ok: true, warningMessage: null };
   let resolvedBackend = null;
 
@@ -620,6 +701,17 @@ export function createWorkspaceStorage(backendOrEnv, options = {}) {
           const studioDrafts = isPlainObject(parsed.studioDrafts) ? parsed.studioDrafts : {};
           const catalog = createCatalog(importedPackages, customModulesBySubject);
           const sel = catalog.getModuleBundle(parsed.selectedSubjectId, parsed.selectedModuleId) || DEFAULT_MAD101_BUNDLE;
+          const legacyDrafts = isPlainObject(parsed.practiceDraftsByScope) ? parsed.practiceDraftsByScope : {};
+          let separateDrafts = null;
+          const resDrafts = safeGet(practiceDraftsKey);
+          if (resDrafts.ok && resDrafts.value) {
+            try {
+              const parsedDrafts = JSON.parse(resDrafts.value);
+              if (isPlainObject(parsedDrafts)) separateDrafts = parsedDrafts;
+            } catch {
+              separateDrafts = null;
+            }
+          }
           memoryWorkspace = {
             ...empty,
             ...parsed,
@@ -629,7 +721,7 @@ export function createWorkspaceStorage(backendOrEnv, options = {}) {
             customModulesBySubject,
             studioDrafts,
             progressByScope: isPlainObject(parsed.progressByScope) ? parsed.progressByScope : empty.progressByScope,
-            practiceDraftsByScope: isPlainObject(parsed.practiceDraftsByScope) ? parsed.practiceDraftsByScope : {},
+            practiceDraftsByScope: separateDrafts !== null ? separateDrafts : legacyDrafts,
             preferences: isPlainObject(parsed.preferences) ? { ...empty.preferences, ...parsed.preferences } : empty.preferences
           };
           return memoryWorkspace;
@@ -701,8 +793,38 @@ export function createWorkspaceStorage(backendOrEnv, options = {}) {
   }
 
   function saveWorkspace(ws) {
-    memoryWorkspace = ws;
-    return safeSet(stateKey, JSON.stringify(ws));
+    const serialized = JSON.stringify({ ...ws, practiceDraftsByScope: undefined });
+    if (serialized === lastSavedWorkspaceJson && memoryWorkspace) {
+      memoryWorkspace = ws;
+      return true;
+    }
+    const ok = safeSet(stateKey, serialized);
+    if (ok) {
+      lastSavedWorkspaceJson = serialized;
+      memoryWorkspace = ws;
+      options.onWorkspaceSaved?.();
+    }
+    return ok;
+  }
+
+  // Keep the lightweight draft key and the main workspace in step on restore.
+  function restoreWorkspace(ws) {
+    const before = safeGet(practiceDraftsKey);
+    if (!before.ok) return false;
+    if (!safeSet(practiceDraftsKey, JSON.stringify(ws.practiceDraftsByScope || {}))) return false;
+    if (saveWorkspace(ws)) return true;
+    if (before.value === null) safeRemove(practiceDraftsKey);
+    else safeSet(practiceDraftsKey, before.value);
+    return false;
+  }
+
+  function savePracticeDrafts(drafts) {
+    const nextDrafts = isPlainObject(drafts) ? drafts : {};
+    const ok = safeSet(practiceDraftsKey, JSON.stringify(nextDrafts));
+    if (ok && memoryWorkspace) {
+      memoryWorkspace = { ...memoryWorkspace, practiceDraftsByScope: nextDrafts };
+    }
+    return ok;
   }
 
   function loadActiveExam(catalog) {
@@ -742,8 +864,11 @@ export function createWorkspaceStorage(backendOrEnv, options = {}) {
   function clearWorkspaceData() {
     memoryWorkspace = createEmptyWorkspace();
     memoryActiveExam = null;
+    lastSavedWorkspaceJson = null;
     safeRemove(stateKey);
     safeRemove(activeExamKey);
+    safeRemove(practiceDraftsKey);
+    try { globalThis.sessionStorage?.removeItem(stateKey + '_restore'); } catch { /* session storage unavailable */ }
   }
 
   function loadLegacyFuflexHistory() {
@@ -766,6 +891,8 @@ export function createWorkspaceStorage(backendOrEnv, options = {}) {
   return {
     loadWorkspace,
     saveWorkspace,
+    restoreWorkspace,
+    savePracticeDrafts,
     loadActiveExam,
     saveActiveExam,
     clearActiveExam,

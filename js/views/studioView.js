@@ -131,7 +131,7 @@ export function renderStudioView(root, { studio, actions }) {
             <h2 style="margin:0; font-size:16px; font-weight:800;">Học phần đang soạn</h2>
             <button type="button" id="st-add-module" class="btn btn-outline btn-sm">+ Thêm học phần</button>
           </div>
-          ${isMadMode ? '<div class="status-pill pill-green" style="margin-bottom:8px;">Học phần PT3 tích hợp được khóa chỉ đọc — chỉ thêm/sửa học phần tự soạn.</div>' : ''}
+          ${isMadMode ? '<div class="status-pill pill-green" style="margin-bottom:8px;">Học phần PT3 và FE tích hợp được khóa chỉ đọc — chỉ thêm/sửa học phần tự soạn.</div>' : ''}
           <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">
             ${mods.map((m, i) => `<button type="button" class="btn btn-sm ${i === modIdx ? 'btn-blue' : 'btn-outline'} st-select-mod" data-idx="${i}">${escapeHtml(m.code || m.id)}</button>`).join('')}
           </div>
@@ -298,8 +298,8 @@ export function renderStudioView(root, { studio, actions }) {
             <button type="button" id="st-add-question" class="btn btn-primary btn-sm">+ Thêm câu</button>
           </div>
           <input id="st-q-search" type="search" class="input-ctrl" style="width:100%; margin-bottom:6px;" placeholder="Tìm theo đề hoặc ID..." value="${escapeHtml(studio.questionSearch || '')}" />
-          <div style="display:flex; gap:6px; margin-bottom:8px;">
-            <select id="st-q-topic-filter" class="input-ctrl" style="flex:1; font-size:12px;">
+          <div style="display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
+            <select id="st-q-topic-filter" class="input-ctrl" style="flex:1; min-width:120px; font-size:12px;">
               <option value="all">Tất cả chủ đề</option>
               ${(mod.topics || []).map(t => `<option value="${escapeHtml(t.topic)}" ${studio.questionTopicFilter === t.topic ? 'selected' : ''}>${escapeHtml(t.topic)}</option>`).join('')}
             </select>
@@ -309,6 +309,14 @@ export function renderStudioView(root, { studio, actions }) {
               <option value="all" ${studio.questionStatusFilter === 'all' ? 'selected' : ''}>Tất cả</option>
             </select>
           </div>
+          ${
+            (studio.questionSearch || '').trim() || studio.questionTopicFilter !== 'all' || studio.questionStatusFilter !== 'active'
+              ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px; font-size:11.5px;">
+                  <span class="status-pill pill-amber">Đang lọc (${filteredQs.length}/${allQs.length})</span>
+                  <button type="button" id="st-q-clear-filters" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11.5px;">Xóa lọc</button>
+                </div>`
+              : ''
+          }
           <div style="display:flex; flex-direction:column; gap:6px; max-height:420px; overflow-y:auto;">
             ${
               filteredQs.length === 0
@@ -317,7 +325,8 @@ export function renderStudioView(root, { studio, actions }) {
                     .map(
                       q => `<button type="button" class="lesson-item-btn ${selectedQ && String(q.id) === String(selectedQ.id) ? 'active' : ''} st-sel-q" data-qid="${escapeHtml(q.id)}">
                         <span style="font-family:monospace; font-size:11px;">#${escapeHtml(q.id)}</span>
-                        <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(q.question || '(Chưa nhập đề)')}</span>
+                        <span style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(q.question || '(Chưa nhập đề)')}</span>
+                        ${['easy','medium','hard'].includes(q.difficulty) ? `<span class="status-pill ${({easy:'pill-green',medium:'pill-amber',hard:'pill-red'})[q.difficulty]}" style="font-size:10px; padding:1px 6px;">${({easy:'Dễ',medium:'Vừa',hard:'Khó'})[q.difficulty]}</span>` : ''}
                         ${q.archived ? '<span class="status-pill pill-slate">Lưu trữ</span>' : ''}
                       </button>`
                     )
@@ -380,10 +389,10 @@ export function renderStudioView(root, { studio, actions }) {
                         .map(
                           (opt, oIdx) => `
                         <div>
-                          <div style="display:flex; align-items:center; gap:6px;">
+                          <div class="studio-opt-row">
                             <input type="radio" name="st-q-ans" class="st-q-ans-radio" value="${oIdx}" ${selectedQ.answer === oIdx ? 'checked' : ''} aria-label="Đáp án đúng ${String.fromCharCode(65 + oIdx)}" />
                             <span style="font-weight:800; width:20px;">${String.fromCharCode(65 + oIdx)}.</span>
-                            <input type="text" class="input-ctrl st-q-opt-input" data-opt-idx="${oIdx}" style="flex:1;" value="${escapeHtml(opt)}" />
+                            <input type="text" class="input-ctrl st-q-opt-input" data-opt-idx="${oIdx}" style="flex:1 1 130px; min-width:0;" value="${escapeHtml(opt)}" />
                             <button type="button" class="btn btn-outline btn-sm st-q-opt-up" data-opt-idx="${oIdx}" ${oIdx === 0 ? 'disabled' : ''}>↑</button>
                             <button type="button" class="btn btn-outline btn-sm st-q-opt-down" data-opt-idx="${oIdx}" ${oIdx === selectedQ.options.length - 1 ? 'disabled' : ''}>↓</button>
                             <button type="button" class="btn btn-danger-soft btn-sm st-q-opt-del" data-opt-idx="${oIdx}" ${selectedQ.options.length <= 2 ? 'disabled' : ''}>×</button>
@@ -649,17 +658,17 @@ export function renderStudioView(root, { studio, actions }) {
   });
 
   // Structure events
-  root.querySelector('#st-sub-id')?.addEventListener('change', e => actions.mutateStudioDraft(p => { p.subject.id = e.target.value.trim(); }));
-  root.querySelector('#st-sub-code')?.addEventListener('change', e => actions.mutateStudioDraft(p => { p.subject.code = e.target.value.trim(); }));
-  root.querySelector('#st-sub-name')?.addEventListener('change', e => actions.mutateStudioDraft(p => { p.subject.name = e.target.value; }));
-  root.querySelector('#st-sub-desc')?.addEventListener('change', e => actions.mutateStudioDraft(p => { p.subject.description = e.target.value; }));
+  root.querySelector('#st-sub-id')?.addEventListener('change', e => actions.mutateStudioDraft(p => { p.subject.id = e.target.value.trim(); }, { render: Boolean(studio.validationResult || studio.saveError) }));
+  root.querySelector('#st-sub-code')?.addEventListener('change', e => actions.mutateStudioDraft(p => { p.subject.code = e.target.value.trim(); }, { render: Boolean(studio.validationResult || studio.saveError) }));
+  root.querySelector('#st-sub-name')?.addEventListener('change', e => actions.mutateStudioDraft(p => { p.subject.name = e.target.value; }, { render: Boolean(studio.validationResult || studio.saveError) }));
+  root.querySelector('#st-sub-desc')?.addEventListener('change', e => actions.mutateStudioDraft(p => { p.subject.description = e.target.value; }, { render: Boolean(studio.validationResult || studio.saveError) }));
 
   root.querySelectorAll('.st-select-mod').forEach(btn => {
     btn.addEventListener('click', () => actions.updateStudioState({ activeModuleIdx: Number(btn.dataset.idx) }));
   });
   root.querySelector('#st-add-module')?.addEventListener('click', () => {
     actions.mutateStudioDraft(p => {
-      const newId = generateStableId('M', ['PT3', ...(p.modules || []).map(m => m.id)]);
+      const newId = generateStableId('M', ['PT3', 'FE', 'ALL', ...(p.modules || []).map(m => m.id)]);
       p.modules.push({
         id: newId,
         code: newId,
@@ -771,6 +780,7 @@ export function renderStudioView(root, { studio, actions }) {
   root.querySelector('#st-q-search')?.addEventListener('input', e => actions.updateStudioState({ questionSearch: e.target.value }));
   root.querySelector('#st-q-topic-filter')?.addEventListener('change', e => actions.updateStudioState({ questionTopicFilter: e.target.value }));
   root.querySelector('#st-q-status-filter')?.addEventListener('change', e => actions.updateStudioState({ questionStatusFilter: e.target.value }));
+  root.querySelector('#st-q-clear-filters')?.addEventListener('click', () => actions.updateStudioState({ questionSearch: '', questionTopicFilter: 'all', questionStatusFilter: 'active' }));
   root.querySelectorAll('.st-sel-q').forEach(btn => btn.addEventListener('click', () => actions.updateStudioState({ selectedQuestionId: btn.dataset.qid })));
   root.querySelector('#st-add-question')?.addEventListener('click', () => {
     actions.mutateStudioDraft((p, st) => {

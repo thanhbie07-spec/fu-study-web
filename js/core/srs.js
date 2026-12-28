@@ -70,6 +70,7 @@ export function toggleFlashcardFavorite(prevState, cardId) {
   return {
     ...base,
     cardId: base.cardId || cardId,
+    favoriteUpdatedAt: Math.max(Date.now(), (Number(base.favoriteUpdatedAt) || 0) + 1),
     favorite: !base.favorite
   };
 }

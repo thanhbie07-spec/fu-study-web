@@ -3,10 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1745ad" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%231745ad%22%2F%3E%3Cpath%20fill%3D%22white%22%20d%3D%22M8%206h16v5H13v4h9v5h-9v7H8z%22%2F%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2224%22%20r%3D%223%22%20fill%3D%22%23ff952e%22%2F%3E%3C%2Fsvg%3E" />
   <title>FU Study — MAD101 · PT3</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="./vendor/katex/katex.min.css" />
   <link rel="stylesheet" href="./css/styles.css" />
   <script defer src="./vendor/katex/katex.min.js"></script>
@@ -65,6 +71,8 @@
             </button>
           </div>
           <div class="header-right" style="margin-left: auto;">
+            <span id="header-network-badge" class="mode-badge is-hidden"></span>
+            <span id="header-sync-badge" class="mode-badge is-hidden"></span>
             <span id="header-mode-badge" class="mode-badge is-hidden"></span>
             <button id="btn-theme-toggle" type="button" class="btn btn-outline btn-sm" aria-pressed="false">Giao diện tối</button>
           </div>
@@ -88,6 +96,13 @@
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button type="button" id="btn-expired-view-result" class="btn btn-primary btn-sm">Xem kết quả</button>
             <button type="button" id="btn-expired-dismiss" class="btn btn-outline btn-sm">Đóng</button>
+          </div>
+        </div>
+        <div id="pwa-update-banner" class="expired-banner is-hidden" role="status">
+          <span id="pwa-update-text" style="flex: 1; min-width: 200px;"></span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btn-pwa-apply-update" class="btn btn-primary btn-sm">Cập nhật ngay</button>
+            <button type="button" id="btn-pwa-dismiss-update" class="btn btn-outline btn-sm">Để sau</button>
           </div>
         </div>
         <div id="view-root">

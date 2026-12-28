@@ -4,7 +4,7 @@ import {
   getHomeRecommendation,
   getLocalDateIso
 } from '../core/engine.js';
-import { parsePositiveIntStrict } from '../core/questionBank.js';
+import { computeGradedPlan, filterBankQuestions, parsePositiveIntStrict } from '../core/questionBank.js';
 import { renderMathIn } from '../core/math.js';
 import { generateStudyPlan } from '../core/planner.js';
 import { escapeHtml } from '../core/sanitize.js';
@@ -14,7 +14,7 @@ import { EXAM_WARNING_SECONDS, formatMmSs } from '../core/timerSync.js';
 
 export function renderHomeView(
   root,
-  { progress, progressByScope = {}, activeSession, expiredNotice = null, bundle = DEFAULT_MAD101_BUNDLE, bankContext = null, nowMs, actions }
+  { progress, searchBundles = [], progressByScope = {}, activeSession, expiredNotice = null, bundle = DEFAULT_MAD101_BUNDLE, bankContext = null, nowMs, actions }
 ) {
   const stats = computeProgressStats(progress, bundle);
   const fcStats =
@@ -198,10 +198,13 @@ export function renderHomeView(
   const bBundle = bCtx.bankBundle || bundle;
   const bFilters = bCfg.filters || {};
   const availableCount = bCtx.availableCount;
+  const fullScopePool = bBundle.bankQuestions || bBundle.allQuestions || [];
+  const filteredPool = filterBankQuestions(fullScopePool, bFilters, bCtx.bankProgress || progress);
   const activeFilterCount =
     (bFilters.chapters?.length || 0) +
     (bFilters.topics?.length || 0) +
     Number(Boolean(bFilters.balanceTopics)) +
+    Number(Boolean(bFilters.notebookOnly) && bCtx.bankScope !== 'PT3') +
     (bFilters.onlyUnseen ? 1 : 0) +
     (bFilters.onlyWrong ? 1 : 0) +
     (bFilters.onlyStarred ? 1 : 0) +
@@ -212,6 +215,46 @@ export function renderHomeView(
       ? 'Toàn bộ MAD101'
       : bBundle.moduleCode || bBundle.subjectCode || 'MAD101';
 
+  const formatScopeName = scopeKey => {
+    if (scopeKey === 'MAD101::ALL') return 'MAD101 · Toàn bộ MAD101';
+    return String(scopeKey || '').replace('::', ' · ');
+  };
+
+  const getStrategyLabel = () => {
+    if (bCfg.shuffleQuestions === false) {
+      return bFilters.prioritizeReview ? 'ôn thông minh · giữ thứ tự gốc' : 'giữ thứ tự gốc';
+    }
+    const parts = [];
+    if (bFilters.prioritizeReview) {
+      parts.push(bFilters.progressive ? 'ôn thông minh (dễ → khó theo nhóm)' : 'ôn thông minh');
+    } else if (bFilters.progressive) {
+      parts.push('tăng dần độ khó (30/40/30)');
+    }
+    if (bFilters.balanceTopics) parts.push('cân bằng chuyên đề');
+    return parts.length > 0 ? parts.join(' · ') : 'ngẫu nhiên';
+  };
+
+  const buildGradedPreviewHtml = countRaw => {
+    if (!bFilters.progressive || bFilters.prioritizeReview || bCfg.shuffleQuestions === false || availableCount === 0) {
+      return '';
+    }
+    const c = parsePositiveIntStrict(countRaw);
+    if (c === null || c > availableCount) return '';
+    const plan = computeGradedPlan(filteredPool, c);
+    const shortageHtml = plan.hasShortage
+      ? `<div class="bank-shortage-note">⚠ Thiếu nguồn: ${plan.shortages.map(s => `${escapeHtml(s.label)} có ${s.available}/${s.wanted}`).join(' · ')} — đã tự bù theo sức chứa còn lại.</div>`
+      : '';
+    return `<div class="bank-graded-preview" role="status" aria-live="polite">
+      <div class="bank-graded-preview-row">
+        <span style="font-weight:700;">Dự kiến phân bổ (${plan.actualCount} câu):</span>
+        <span class="status-pill pill-green diff-badge" data-difficulty="easy">Dễ: ${plan.planned.easy}/${plan.available.easy}</span>
+        <span class="status-pill pill-amber diff-badge" data-difficulty="medium">Trung bình: ${plan.planned.medium}/${plan.available.medium}</span>
+        <span class="status-pill pill-red diff-badge" data-difficulty="hard">Khó: ${plan.planned.hard}/${plan.available.hard}</span>
+      </div>
+      ${shortageHtml}
+    </div>`;
+  };
+
   const buildSummaryText = (countRaw, minutesRaw, unlimitedTime) => {
     const c = parsePositiveIntStrict(countRaw);
     const m = parsePositiveIntStrict(minutesRaw);
@@ -219,8 +262,7 @@ export function renderHomeView(
     if (c === null) return 'Chưa hợp lệ · Nhập số câu nguyên dương';
     if (c > availableCount) return `Vượt quá số câu hiện có (${c}/${availableCount} câu) · ${scopeLabel}`;
     const timePart = unlimitedTime ? 'Không giới hạn' : m !== null ? `${m} phút` : 'Chưa nhập thời gian hợp lệ';
-    const strategy = bFilters.prioritizeReview ? 'ôn thông minh' : bFilters.balanceTopics ? 'chia đều theo chuyên đề' : bFilters.progressive && bCfg.shuffleQuestions!==false ? 'tăng dần độ khó' : 'ngẫu nhiên';
-    return `${c} câu ${strategy} · ${timePart} · ${scopeLabel}`;
+    return `${c} câu ${getStrategyLabel()} · ${timePart} · ${scopeLabel}`;
   };
 
   const buildValidationHtml = (countRaw, errObj) => {
@@ -277,7 +319,7 @@ export function renderHomeView(
         ${attempts.map(({scope,kind,record},i)=>`
           <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid var(--border);padding:12px 0">
             <div style="flex:1 1 210px;overflow-wrap:anywhere">
-              <strong>${kind==='exam'?'Thi thử':'Luyện tập'} · ${escapeHtml(scope.replace('::',' · '))}</strong>
+              <strong>${kind==='exam'?'Thi thử':'Luyện tập'} · ${escapeHtml(formatScopeName(scope))}</strong>
               <div>${escapeHtml(record.title || 'Bài làm')}</div>
               <small>${new Date(record.submittedAt).toLocaleString('vi-VN')} · Đúng ${Number(record.correctCount)}/${record.details.length}</small>
             </div>
@@ -299,7 +341,13 @@ export function renderHomeView(
       ${bCtx.mad101ScopeCounts ? `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:12px">
         <label><input id="bank-progressive" type="checkbox" ${bFilters.progressive?'checked':''}> Tăng dần độ khó · hạn chế lặp dạng</label>
         ${bCtx.bankScope!=='PT3'?`<label><input id="bank-notes" type="checkbox" ${bFilters.notebookOnly?'checked':''}> Chỉ câu soạn theo vở</label>`:''}
-        <small>${bFilters.prioritizeReview || bCfg.shuffleQuestions===false ? 'Tạm dừng tăng độ khó khi ôn thông minh hoặc tắt trộn câu.' : 'Mục tiêu 30% dễ, 40% trung bình, 30% khó. Tự bù nếu thiếu câu.'}</small>
+        <small>${
+          bCfg.shuffleQuestions === false
+            ? 'Đang tắt trộn câu: giữ nguyên thứ tự gốc của bộ câu.'
+            : bFilters.prioritizeReview
+              ? (bFilters.progressive ? 'Ôn thông minh: ưu tiên câu sai, chủ đề yếu; sắp dễ → khó trong từng nhóm.' : 'Ôn thông minh: ưu tiên câu sai, rồi đến chủ đề yếu.')
+              : 'Mục tiêu 30% dễ, 40% trung bình, 30% khó (Largest Remainder, hòa ưu tiên dễ). Tự bù khi thiếu nguồn.'
+        }</small>
       </div>`:''}
       <div style="margin:12px 0; font-size:14px">
         <label style="cursor:pointer;font-weight:700"><input type="checkbox" id="bank-f-review" ${bFilters.prioritizeReview ? 'checked' : ''}> Ôn thông minh</label>
@@ -404,6 +452,7 @@ export function renderHomeView(
           : ''
       }
 
+      <div id="bank-graded-preview">${buildGradedPreviewHtml(bCfg.countRaw)}</div>
       <div id="bank-validation-box">${buildValidationHtml(bCfg.countRaw, bCtx.bankValidationError)}</div>
 
       <div class="bank-summary-bar">
@@ -423,6 +472,12 @@ export function renderHomeView(
   root.innerHTML = `
     <div class="dash-grid">
       <div class="dash-main">
+        <section class="card card-pad" style="min-width:0;margin-bottom:14px">
+          <label for="library-query" style="font-weight:700">Tra cứu tài liệu</label>
+          <input id="library-query" type="search" class="input-ctrl" style="margin-top:8px;width:100%" placeholder="Tìm câu hỏi, bài học, công thức, ghi chú…">
+          <label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:8px"><input type="checkbox" id="notes-only"> Sổ tay của tôi</label>
+          <div id="library-results" style="overflow-wrap:anywhere;max-height:360px;overflow:auto" aria-live="polite"></div>
+        </section>
         <section class="hero-box">
           <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
             <div class="hero-pill"><span>FU Study • ${escapeHtml(bundle.subjectCode)} · ${escapeHtml(bundle.moduleCode)}</span></div>
@@ -561,6 +616,64 @@ export function renderHomeView(
     </div>
   `;
 
+  const query = root.querySelector('#library-query');
+  const only = root.querySelector('#notes-only');
+  const results = root.querySelector('#library-results');
+  let entries;
+  const normalize = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replaceAll('đ','d');
+  function search() {
+    const term = normalize(query.value.trim());
+    results.replaceChildren();
+    if (!term && !only.checked) return;
+    if (!entries) {
+      entries = [];
+      const sources = new Map([...searchBundles,bBundle].map(b => [b.scopeKey,b]));
+      for (const b of sources.values()) {
+        const key = b.scopeKey;
+        const prefix = b.subjectCode + ' · ' + b.moduleCode;
+        const notes = progressByScope[key]?.questionNotes || {};
+        for (const lesson of b.lessons || []) {
+          entries.push({ key, type:'Bài học', prefix, title:lesson.title || lesson.topic, topic:lesson.topic,
+            index:normalize([prefix,lesson.title,lesson.topic,lesson.summary,JSON.stringify(lesson.rules)].join(' ')) });
+        }
+        for (const q of b.bankQuestions || b.allQuestions || []) {
+          const note = notes[q.id]?.text || '';
+          if (key==='MAD101::ALL' && !note) continue;
+          entries.push({key, type:'Câu hỏi', prefix, title:q.question, id:q.id, note,
+            index:normalize([prefix,q.topic,q.question,note].join(' '))});
+        }
+      }
+    }
+    const found = entries.filter(row => (!only.checked || row.note) && row.index.includes(term));
+    const info = document.createElement('p');
+    info.textContent = found.length ? found.length + ' kết quả' : 'Chưa có kết quả phù hợp.';
+    results.append(info);
+    let cursor = 0;
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'btn btn-sm btn-outline';
+    more.textContent = 'Xem thêm';
+    function appendPage() {
+      more.remove();
+      for (const row of found.slice(cursor,cursor+12)) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-outline';
+        btn.style.cssText = 'display:block;white-space:normal;text-align:left;width:100%;margin:6px 0;overflow-wrap:anywhere';
+        btn.textContent = row.prefix + ' · ' + row.type + ' · ' + row.title + (row.note ? ' — ' + row.note : '');
+        btn.onclick = () => row.topic ? actions.openLesson(row.topic,{scopeKey:row.key}) :
+          actions.restartSameBankQuestions([row.id],{countRaw:'1',unlimitedTime:true},'practice',row.key);
+        results.append(btn);
+      }
+      cursor += 12;
+      if (cursor < found.length) results.append(more);
+    }
+    more.onclick = appendPage;
+    appendPage();
+  }
+  query.addEventListener('input',search);
+  only.addEventListener('change',search);
+
   root.querySelector('#home-primary-action-btn')?.addEventListener('click', () => {
     if (onPrimary) onPrimary();
   });
@@ -603,6 +716,8 @@ export function renderHomeView(
     actions.updateBankGenerator({ countRaw, minutesRaw, unlimitedTime }, { silent: true });
     const summaryEl = root.querySelector('#bank-live-summary');
     if (summaryEl) summaryEl.textContent = buildSummaryText(countRaw, minutesRaw, unlimitedTime);
+    const previewBox = root.querySelector('#bank-graded-preview');
+    if (previewBox) previewBox.innerHTML = buildGradedPreviewHtml(countRaw);
     const valBox = root.querySelector('#bank-validation-box');
     if (valBox) {
       valBox.innerHTML = buildValidationHtml(countRaw, null);
@@ -613,6 +728,12 @@ export function renderHomeView(
 
   root.querySelector('#bank-count-input')?.addEventListener('input', syncBankInputsLive);
   root.querySelector('#bank-minutes-input')?.addEventListener('input', syncBankInputsLive);
+  root.querySelector('#bank-count-input')?.addEventListener('change', e => {
+    actions.updateBankGenerator({ countRaw: e.target.value });
+  });
+  root.querySelector('#bank-minutes-input')?.addEventListener('change', e => {
+    actions.updateBankGenerator({ minutesRaw: e.target.value });
+  });
   root.querySelector('#bank-unlimited-cb')?.addEventListener('change', e => {
     actions.updateBankGenerator({ unlimitedTime: Boolean(e.target.checked) });
   });

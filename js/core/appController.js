@@ -14,6 +14,7 @@ import {
   normalizeLegacyFuflexRecord,
   recordPracticeCheck,
   resolveSessionQuestion,
+  setAttemptErrorCause,
   toggleLessonLearned,
   toggleStarred
 } from './engine.js';
@@ -26,11 +27,17 @@ import {
 } from './examBuilder.js';
 import {
   buildBankQuizSession,
+  computeGradedPlan,
   filterBankQuestions,
+  parsePositiveIntStrict,
   reviewSummary,
   validateBankSessionRequest
 } from './questionBank.js';
-import { adjustPlanForMissedDays } from './planner.js';
+import { adjustPlanForMissedDays, buildSmartReviewQueue } from './planner.js';
+import {
+  buildSubjectPackageFromStaged,
+  isSafeImageDataUrl
+} from './autoImporter.js';
 import {
   dedupeValidQuestionIds,
   getQuestionById,
@@ -210,6 +217,17 @@ export function createAppController({
     }
   }
 
+  function recordRecentDraw(scopeKey, questionIds, nowMs = now(), attemptId = null) {
+    if (!Array.isArray(questionIds) || questionIds.length === 0) return;
+    const bundle = state.catalog.getBundleByScopeKey(scopeKey) || getCurrentBundle();
+    const prev = ensureScopeProgress(state.workspace, bundle);
+    const nextRecent = [
+      { ...(attemptId ? { attemptId } : {}), questionIds: questionIds.map(String), createdAt: nowMs },
+      ...(Array.isArray(prev.recentDraws) ? prev.recentDraws : [])
+    ].slice(0, 3);
+    persistScopeProgress({ ...prev, recentDraws: nextRecent }, scopeKey);
+  }
+
   function persistActiveSession(session) {
     if (!session) return;
     if (session.kind === 'exam') {
@@ -219,16 +237,24 @@ export function createAppController({
       else storage.saveActiveSession(session);
     } else {
       const key = session.scopeKey || getCurrentBundle().scopeKey;
+      const nextDrafts = {
+        ...(state.workspace.practiceDraftsByScope || {}),
+        [key]: session
+      };
       state.workspace = {
         ...state.workspace,
-        practiceDraftsByScope: {
-          ...(state.workspace.practiceDraftsByScope || {}),
-          [key]: session
-        }
+        practiceDraftsByScope: nextDrafts
       };
       state.activeSession = session;
-      if (isWorkspaceStorage) storage.saveWorkspace(state.workspace);
-      else storage.saveActiveSession(session);
+      if (isWorkspaceStorage) {
+        if (typeof storage.savePracticeDrafts === 'function') {
+          storage.savePracticeDrafts(nextDrafts);
+        } else {
+          storage.saveWorkspace(state.workspace);
+        }
+      } else {
+        storage.saveActiveSession(session);
+      }
     }
   }
 
@@ -236,8 +262,15 @@ export function createAppController({
     const nextDrafts = { ...(state.workspace.practiceDraftsByScope || {}) };
     delete nextDrafts[scopeKey];
     state.workspace = { ...state.workspace, practiceDraftsByScope: nextDrafts };
-    if (isWorkspaceStorage) storage.saveWorkspace(state.workspace);
-    else if (!state.activeExam) storage.clearActiveSession();
+    if (isWorkspaceStorage) {
+      if (typeof storage.savePracticeDrafts === 'function') {
+        storage.savePracticeDrafts(nextDrafts);
+      } else {
+        storage.saveWorkspace(state.workspace);
+      }
+    } else if (!state.activeExam) {
+      storage.clearActiveSession();
+    }
     syncActiveSessionForCurrentScope();
   }
 
@@ -395,6 +428,7 @@ export function createAppController({
         durationSeconds: session.durationSeconds || summary.spentSeconds
       }, sessBundle.resolvedQuestionsById, { nowMs: endedAt, reason });
       record.kind = 'practice';
+      record.hasFlags = false;
       record.spentSeconds = summary.spentSeconds;
       summary.attemptId = record.attemptId;
       const prev = ensureScopeProgress(state.workspace, sessBundle);
@@ -673,11 +707,18 @@ export function createAppController({
       };
     }
 
+    const parsedCount = parsePositiveIntStrict(bankConfig.countRaw ?? bankConfig.count);
+    const gradedPlan =
+      bankConfig.filters?.progressive && !bankConfig.filters?.prioritizeReview && bankConfig.shuffleQuestions !== false && parsedCount !== null && parsedCount > 0
+        ? computeGradedPlan(filteredPool, parsedCount)
+        : null;
+
     return {
       bankScope,
       bankBundle,
       bankProgress,
       review: bankConfig.filters.prioritizeReview ? reviewSummary(pool, filteredPool, bankProgress) : null,
+      gradedPlan,
       bankConfig,
       availableCount: filteredPool.length,
       totalInScope: pool.length,
@@ -705,8 +746,17 @@ export function createAppController({
         filters: patch?.filters ? { ...prev.filters, ...patch.filters } : prev.filters
       };
       state.bankValidationError = null;
-      saveBankConfigForScope(ctx.bankBundle.scopeKey, next);
-      if (!silent) safeUi.render(state);
+      state.workspace = {
+        ...state.workspace,
+        bankGeneratorConfigByScope: {
+          ...(state.workspace.bankGeneratorConfigByScope || {}),
+          [ctx.bankBundle.scopeKey]: next
+        }
+      };
+      if (!silent) {
+        if (isWorkspaceStorage) storage.saveWorkspace(state.workspace);
+        safeUi.render(state);
+      }
     },
 
     resetBankFilters() {
@@ -776,6 +826,9 @@ export function createAppController({
         }
         state.bankValidationError = null;
         state.practiceSummary = null;
+        if (!Array.isArray(fixedQuestionIds) || fixedQuestionIds.length === 0) {
+          recordRecentDraw(targetBundle.scopeKey, built.session.questionIds, now(), built.session.attemptId);
+        }
         if (mode === 'exam') {
           state.expiredNotice = null;
           persistActiveSession(built.session);
@@ -875,16 +928,167 @@ export function createAppController({
         }
       }
 
-      state.workspace = {
+      const nextWorkspace = {
         ...state.workspace,
         importedPackages: nextImported,
         progressByScope: nextProgressByScope
       };
+      if (isWorkspaceStorage && !storage.saveWorkspace(nextWorkspace)) {
+        safeUi.showToast('Không thể lưu môn học mới (bộ nhớ trình duyệt bị đầy hoặc chặn). Dữ liệu hiện tại được giữ nguyên.');
+        return { ok: false, errors: ['Không thể lưu vào bộ nhớ trình duyệt.'] };
+      }
+
+      state.workspace = nextWorkspace;
       state.catalog = nextCatalog;
-      if (isWorkspaceStorage) storage.saveWorkspace(state.workspace);
       safeUi.showToast(`Đã nhập môn học "${check.preview.code} — ${check.preview.name}".`);
       safeUi.render(state);
       return { ok: true, preview: check.preview };
+    },
+
+    commitAutoImport({
+      items = [],
+      destination = 'new_subject',
+      newSubjectMeta = {},
+      targetSubjectId = null,
+      targetModuleId = null
+    } = {}) {
+      const approved = (items || []).filter(it => it && it.selected && it.status === 'ready');
+      if (approved.length === 0) {
+        safeUi.showToast('Không có câu hỏi hợp lệ nào được chọn để nhập.');
+        return { ok: false, error: 'Không có câu hỏi hợp lệ nào được chọn.' };
+      }
+
+      if (destination === 'new_subject') {
+        const existingIds = state.catalog.getSubjects().map(s => s.id);
+        let pkg;
+        try {
+          pkg = buildSubjectPackageFromStaged({
+            stagedItems: approved,
+            subjectId: newSubjectMeta.code || newSubjectMeta.id || 'IMP',
+            subjectCode: newSubjectMeta.code || 'IMP',
+            subjectName: newSubjectMeta.name || 'Đề thi tự nhập',
+            moduleName: newSubjectMeta.moduleName || 'Đề thi tự nhập (V5.5)',
+            existingSubjectIds: existingIds
+          });
+        } catch (err) {
+          safeUi.showToast(err.message || 'Không thể tạo gói môn học mới.');
+          return { ok: false, error: err.message };
+        }
+        return actions.importSubjectPackage(pkg);
+      }
+
+      const toCleanQuestion = (q, existingIds) => {
+        const used = new Set(existingIds.map(String));
+        let nextNum = existingIds.length + 1;
+        while (used.has(`imp_${nextNum}`)) nextNum += 1;
+        const id = `imp_${nextNum}`;
+        existingIds.push(id);
+        return {
+          id,
+          chapter: 1,
+          topic: String(q.topic || 'Tổng hợp').trim() || 'Tổng hợp',
+          question: String(q.question || '').trim(),
+          options: q.options.map(o => String(o).trim()),
+          answer: q.answer,
+          explanation: String(q.explanation || '').trim() || 'Câu hỏi được nhập tự động (FU Study V5.5).',
+          difficulty: ['easy', 'medium', 'hard'].includes(q.difficulty) ? q.difficulty : 'medium',
+          ...(isSafeImageDataUrl(q.imageDataUrl) ? { imageDataUrl: q.imageDataUrl } : {}),
+          origin: 'self_authored',
+          originLabel: 'Tự nhập (V5.5)'
+        };
+      };
+
+      if (destination === 'existing_subject') {
+        const idx = (state.workspace.importedPackages || []).findIndex(p => p.subject?.id === targetSubjectId);
+        if (idx === -1) {
+          safeUi.showToast('Không tìm thấy môn tự nhập đích.');
+          return { ok: false, error: 'Không tìm thấy môn tự nhập đích.' };
+        }
+        const prevPkg = state.workspace.importedPackages[idx];
+        const nextPkg = clonePackage(prevPkg);
+        const mod = nextPkg.modules.find(m => m.id === targetModuleId) || nextPkg.modules[0];
+        const existingTopics = new Set((mod.topics || []).map(t => t.topic));
+        const existingIds = (mod.questions || []).map(q => q.id);
+        for (const it of approved) {
+          const cleanQ = toCleanQuestion(it, existingIds);
+          if (!existingTopics.has(cleanQ.topic)) {
+            existingTopics.add(cleanQ.topic);
+            mod.topics.push({ topic: cleanQ.topic, chapter: 1, code: `T${existingTopics.size}`, shortTitle: cleanQ.topic.slice(0, 24) });
+          }
+          mod.questions.push(cleanQ);
+        }
+        const bumped = bumpPackageVersion(prevPkg, nextPkg, now());
+        const existingIdsAll = state.catalog.getSubjects().map(s => s.id);
+        const check = validateSubjectPackage(bumped, existingIdsAll, { allowExistingSubjectId: prevPkg.subject.id });
+        if (!check.valid) {
+          safeUi.showToast(check.errors[0] || 'Dữ liệu sau khi gộp chưa hợp lệ.');
+          return { ok: false, error: check.errors[0] };
+        }
+        const nextImported = [...state.workspace.importedPackages];
+        nextImported[idx] = bumped;
+        const nextWs = { ...state.workspace, importedPackages: nextImported };
+        if (isWorkspaceStorage && !storage.saveWorkspace(nextWs)) {
+          safeUi.showToast('Không thể lưu vào bộ nhớ trình duyệt (có thể ảnh quá lớn).');
+          return { ok: false, error: 'storage_write_failed' };
+        }
+        state.workspace = nextWs;
+        state.catalog = createCatalog(nextImported, nextWs.customModulesBySubject);
+        safeUi.showToast(`Đã thêm ${approved.length} câu hỏi vào "${bumped.subject.code}".`);
+        safeUi.render(state);
+        return { ok: true, count: approved.length, subjectId: bumped.subject.id };
+      }
+
+      if (destination === 'mad101_custom') {
+        const prevCustom = state.workspace.customModulesBySubject?.MAD101 || [];
+        const modId = `AUTO_${now().toString(36).slice(-4).toUpperCase()}`;
+        const topicNames = [...new Set(approved.map(q => String(q.topic || 'Tổng hợp').trim() || 'Tổng hợp'))];
+        const existingIds = [];
+        const newMod = {
+          id: modId,
+          code: newSubjectMeta.code || modId,
+          name: newSubjectMeta.name || `Đề tự nhập MAD101 (${approved.length} câu)`,
+          bankId: `mad101-${modId.toLowerCase()}`,
+          bankVersion: 1,
+          isUserAuthored: true,
+          hasAlgorithmLab: false,
+          chapters: [{ id: 1, title: 'Phần 1: Đề tự nhập' }],
+          topics: topicNames.map((t, i) => ({ topic: t, chapter: 1, code: `T${i + 1}`, shortTitle: t.slice(0, 24) })),
+          lessons: [],
+          questions: approved.map(q => toCleanQuestion(q, existingIds)),
+          flashcards: [],
+          examConfigs: [{
+            key: 'auto_std',
+            title: 'Đề tự nhập',
+            shortBadge: `${Math.min(15, approved.length)} câu`,
+            questionCount: Math.min(15, approved.length),
+            minutes: Math.max(10, Math.round(Math.min(15, approved.length) * 1.5)),
+            isDefault: true,
+            selection: { total: Math.min(15, approved.length), shuffle: true }
+          }],
+          versionHistory: []
+        };
+        const check = validateCustomModule(newMod, ['PT3', 'FE', 'ALL', ...prevCustom.map(m => m.id)], { forbiddenModuleIds: ['PT3', 'FE', 'ALL'] });
+        if (!check.valid) {
+          safeUi.showToast(check.errors[0] || 'Học phần tự soạn chưa hợp lệ.');
+          return { ok: false, error: check.errors[0] };
+        }
+        const nextCustomMods = {
+          ...(state.workspace.customModulesBySubject || {}),
+          MAD101: [...prevCustom, newMod]
+        };
+        const nextWs = { ...state.workspace, customModulesBySubject: nextCustomMods };
+        if (isWorkspaceStorage && !storage.saveWorkspace(nextWs)) {
+          safeUi.showToast('Không thể lưu học phần tự soạn (bộ nhớ đầy).');
+          return { ok: false, error: 'storage_write_failed' };
+        }
+        state.workspace = nextWs;
+        state.catalog = createCatalog(nextWs.importedPackages, nextCustomMods);
+        safeUi.showToast(`Đã tạo học phần "${newMod.code}" (${approved.length} câu) trong MAD101.`);
+        safeUi.render(state);
+        return { ok: true, count: approved.length, subjectId: 'MAD101', moduleId: newMod.id };
+      }
+
+      return { ok: false, error: 'Đích nhập không hợp lệ.' };
     },
 
     deleteImportedSubject(subjectId) {
@@ -1093,6 +1297,9 @@ export function createAppController({
           safeUi.showToast(res.error || 'Không thể tạo đề tùy chỉnh.');
           return;
         }
+        if (cfg.shuffle !== false) {
+          recordRecentDraw(bundle.scopeKey, res.session.questionIds, now(), res.session.attemptId);
+        }
         state.expiredNotice = null;
         persistActiveSession(res.session);
         state.tab = 'exam';
@@ -1132,11 +1339,29 @@ export function createAppController({
     updateStudyPlan(patch) {
       const nextProg = {
         ...state.progress,
-        studyPlan: { ...(state.progress.studyPlan || {}), ...patch }
+        studyPlan: { ...(state.progress.studyPlan || {}), ...patch, updatedAt: now() }
       };
       persistScopeProgress(nextProg);
       safeUi.showToast('Đã cập nhật mục tiêu học tập.');
       safeUi.render(state);
+    },
+
+    startSmartStudySession({ mode = 'practice' } = {}) {
+      const bundle = getCurrentBundle();
+      const queue = buildSmartReviewQueue(state.progress, bundle, now());
+      if (queue.recommendedQuestionIds.length === 0) {
+        safeUi.showToast('Học phần hiện tại chưa có câu hỏi để tạo phiên ôn thông minh.');
+        return { ok: false };
+      }
+      return actions.startBankSession(mode, {
+        fixedQuestionIds: queue.recommendedQuestionIds,
+        configOverride: {
+          unlimitedTime: mode === 'practice',
+          minutesRaw: String(Math.max(15, Math.ceil(queue.recommendedQuestionIds.length * 1.5))),
+          shuffleQuestions: false,
+          shuffleOptions: true
+        }
+      });
     },
 
     toggleDailyTask(todayIso, taskId) {
@@ -1169,24 +1394,57 @@ export function createAppController({
     },
 
     importWorkspaceBackup(validatedResult) {
-      if (!validatedResult || !validatedResult.valid) return;
-      stopTimer();
-      clearGlobalActiveExam();
-      state.subView = null;
-      state.currentReview = null;
-      state.expiredNotice = null;
+      if (!validatedResult || !validatedResult.valid) {
+        return { ok: false, error: validatedResult?.error || 'invalid_backup' };
+      }
 
       if (validatedResult.isLegacyMad101Backup) {
         const madKey = makeScopeKey('MAD101', 'PT3');
-        persistScopeProgress(validatedResult.legacyProgress, madKey);
+        const nextWs = {
+          ...state.workspace,
+          progressByScope: {
+            ...(state.workspace.progressByScope || {}),
+            [madKey]: validatedResult.legacyProgress
+          }
+        };
+        if (isWorkspaceStorage && !storage.saveWorkspace(nextWs)) {
+          safeUi.showToast('Không thể ghi bản sao lưu vào bộ nhớ trình duyệt. Tiến độ hiện tại được giữ nguyên.');
+          return { ok: false, error: 'storage_write_failed' };
+        }
+        stopTimer();
+        clearGlobalActiveExam();
+        state.subView = null;
+        state.currentReview = null;
+        state.expiredNotice = null;
+        state.workspace = nextWs;
+        if (madKey === getCurrentBundle().scopeKey) {
+          state.progress = {
+            ...validatedResult.legacyProgress,
+            preferences: state.workspace.preferences || validatedResult.legacyProgress.preferences
+          };
+        }
         safeUi.showToast('Đã khôi phục bản sao lưu MAD101 cũ vào MAD101 · PT3.');
         safeUi.render(state);
-        return;
+        return { ok: true };
       }
 
       const ws = validatedResult.workspace;
+      const nextCatalog = createCatalog(ws.importedPackages, ws.customModulesBySubject);
+      if (isWorkspaceStorage && !(storage.restoreWorkspace ? storage.restoreWorkspace(ws) : storage.saveWorkspace(ws))) {
+        safeUi.showToast('Không thể ghi bản sao lưu vào bộ nhớ trình duyệt (bộ nhớ đầy hoặc bị chặn). Tiến độ hiện tại được giữ nguyên.');
+        return { ok: false, error: 'storage_write_failed' };
+      }
+
+      stopTimer();
+      clearGlobalActiveExam();
+      if (isWorkspaceStorage && !storage.restoreWorkspace && typeof storage.savePracticeDrafts === 'function') {
+        storage.savePracticeDrafts(ws.practiceDraftsByScope || {});
+      }
+      state.subView = null;
+      state.currentReview = null;
+      state.expiredNotice = null;
       state.workspace = ws;
-      state.catalog = createCatalog(ws.importedPackages, ws.customModulesBySubject);
+      state.catalog = nextCatalog;
       const curBundle = getCurrentBundle();
       state.progress = {
         ...ensureScopeProgress(state.workspace, curBundle),
@@ -1194,9 +1452,30 @@ export function createAppController({
       };
       state.selectedTopic = curBundle.lessons[0]?.topic || curBundle.topicOrder[0] || '';
       syncActiveSessionForCurrentScope();
-      if (isWorkspaceStorage) storage.saveWorkspace(state.workspace);
       safeUi.showToast('Đã khôi phục toàn bộ dữ liệu đa môn thành công.');
       safeUi.render(state);
+      return { ok: true };
+    },
+
+    applySyncedWorkspace(mergedWs) {
+      if (!mergedWs || typeof mergedWs !== 'object') return { ok: false };
+      const nextCatalog = createCatalog(mergedWs.importedPackages || [], mergedWs.customModulesBySubject || {});
+      const preservedDrafts = state.workspace.practiceDraftsByScope || {};
+      const nextWs = { ...mergedWs, practiceDraftsByScope: preservedDrafts };
+      if (isWorkspaceStorage && !storage.saveWorkspace(nextWs)) {
+        return { ok: false, error: 'storage_write_failed' };
+      }
+      state.workspace = nextWs;
+      state.catalog = nextCatalog;
+      const curBundle = getCurrentBundle();
+      state.progress = {
+        ...ensureScopeProgress(state.workspace, curBundle),
+        preferences: state.workspace.preferences
+      };
+      if (!isInActiveWorkspace()) {
+        safeUi.render(state);
+      }
+      return { ok: true };
     },
 
     openLesson(topic, options = {}) {
@@ -1247,21 +1526,34 @@ export function createAppController({
       safeUi.render(state);
     },
 
-    startExam(modeKey) {
+    startExam(modeKey, options = {}) {
       if (checkExpiryNow()) return false;
-      const bundle = getCurrentBundle();
-      const resolvedCfg = modeKey ? bundle.examConfigMap?.[modeKey] : getDefaultExamConfig(bundle);
+      const targetBundle = options?.scopeKey
+        ? state.catalog.getBundleByScopeKey(options.scopeKey)
+        : getCurrentBundle();
+      if (!targetBundle) {
+        safeUi.showToast('Không xác định được môn học hoặc học phần nguồn để bắt đầu thi.');
+        return false;
+      }
+      const resolvedCfg = modeKey ? targetBundle.examConfigMap?.[modeKey] : getDefaultExamConfig(targetBundle);
       if (!resolvedCfg) {
         safeUi.showToast('Học phần hiện tại không có cấu hình đề thi phù hợp.');
         return false;
       }
-      const avail = checkExamConfigAvailability(resolvedCfg.key, bundle);
+      const avail = checkExamConfigAvailability(resolvedCfg.key, targetBundle);
       if (!avail.ok) {
         safeUi.showToast(avail.error || 'Học phần hiện tại chưa đủ câu hỏi để tạo đề thi.');
         return false;
       }
       confirmReplaceTimedExamIfNeeded(() => {
-        const session = generateExamSession(resolvedCfg.key, { nowMs: now(), bundle });
+        if (targetBundle.scopeKey !== getCurrentBundle().scopeKey) {
+          applyScopeBundle(targetBundle, { targetTab: 'exam', subView: null });
+        }
+        const scopeProg = ensureScopeProgress(state.workspace, targetBundle);
+        const session = generateExamSession(resolvedCfg.key, { nowMs: now(), bundle: targetBundle, progress: scopeProg });
+        if (!resolvedCfg.selection?.ordered && resolvedCfg.selection?.shuffle !== false) {
+          recordRecentDraw(targetBundle.scopeKey, session.questionIds, now(), session.attemptId);
+        }
         state.expiredNotice = null;
         persistActiveSession(session);
         state.tab = 'exam';
@@ -1290,6 +1582,7 @@ export function createAppController({
           count,
           title,
           source: 'topic_practice',
+          progress: state.progress,
           nowMs: now(),
           bundle
         });
@@ -1298,6 +1591,7 @@ export function createAppController({
           safeUi.showToast(res.error || 'Không có câu hỏi hợp lệ.');
           return;
         }
+        recordRecentDraw(bundle.scopeKey, res.session.questionIds, now());
 
         const { session, requestedCount, availableCount } = res;
         if (requestedCount > availableCount) {
@@ -1397,7 +1691,7 @@ export function createAppController({
         const res = generatePracticeSession({
           questionIds: validIds,
           count: validIds.length,
-          title: `Ôn tập câu sai/bỏ trống (${validIds.length} câu)`,
+          title: options?.title || `Ôn tập câu sai/bỏ trống (${validIds.length} câu)`,
           source: 'mistake_review',
           nowMs: now(),
           bundle: targetBundle
@@ -1509,6 +1803,48 @@ export function createAppController({
       state.activeSession.flags[res.key] = !state.activeSession.flags[res.key];
       persistActiveSession(state.activeSession);
       safeUi.render(state);
+    },
+
+    savePracticeNote(qId, text) {
+      const session = state.activeSession;
+      if (session?.kind !== 'practice' || !session.questionIds.includes(qId)) return false;
+      const bundle = getBundleForSession(session);
+      const prev = ensureScopeProgress(state.workspace, bundle);
+      const notes = { ...prev.questionNotes };
+      notes[qId] = { text: text.slice(0, 3000), updatedAt: Math.max(now(), (Number(notes[qId]?.updatedAt) || 0) + 1) };
+      const next = { ...prev, questionNotes: notes };
+      const ws = { ...state.workspace, progressByScope: { ...state.workspace.progressByScope, [bundle.scopeKey]: next } };
+      if (isWorkspaceStorage && !storage.saveWorkspace(ws)) return false;
+      state.workspace = ws;
+      if (getCurrentBundle().scopeKey === bundle.scopeKey) state.progress = { ...state.progress, questionNotes: notes };
+      if (!isWorkspaceStorage) storage.saveProgress(state.progress);
+      return true;
+    },
+
+    setExamErrorCause(scopeKey, attemptId, questionId, cause) {
+      const targetBundle = scopeKey ? state.catalog.getBundleByScopeKey(scopeKey) : getCurrentBundle();
+      if (!targetBundle || !attemptId || questionId === null || questionId === undefined) return false;
+      const prev = ensureScopeProgress(state.workspace, targetBundle);
+      const next = setAttemptErrorCause(prev, attemptId, questionId, cause, now());
+      if (next === prev) return false;
+      const nextWs = {
+        ...state.workspace,
+        progressByScope: {
+          ...(state.workspace.progressByScope || {}),
+          [targetBundle.scopeKey]: next
+        }
+      };
+      if (isWorkspaceStorage && !storage.saveWorkspace(nextWs)) {
+        safeUi.showToast('Không thể lưu phân loại nguyên nhân (bộ nhớ trình duyệt bị chặn hoặc đầy).');
+        return false;
+      }
+      state.workspace = nextWs;
+      if (getCurrentBundle().scopeKey === targetBundle.scopeKey) {
+        state.progress = { ...next, preferences: state.workspace.preferences || next.preferences };
+      }
+      if (!isWorkspaceStorage) storage.saveProgress(state.progress);
+      safeUi.render(state);
+      return true;
     },
 
     toggleStar(qId, options = {}) {
@@ -1629,12 +1965,13 @@ export function createAppController({
       return true;
     },
 
-    openExamHistory(idx) {
-      const rec = state.progress.examHistory[idx];
+    openExamHistory(idx, scopeKey = null) {
+      const source = scopeKey ? state.workspace.progressByScope[scopeKey] : state.progress;
+      const rec = source?.examHistory?.[idx];
       if (!rec) return false;
       const recBundle = rec.scopeKey
         ? state.catalog.getBundleByScopeKey(rec.scopeKey)
-        : getCurrentBundle();
+        : scopeKey ? state.catalog.getBundleByScopeKey(scopeKey) : getCurrentBundle();
       if (!recBundle) {
         safeUi.showToast('Không xác định được môn học hoặc học phần nguồn của bài thi.');
         return false;
@@ -1862,7 +2199,7 @@ export function createAppController({
       if (!savedOk) {
         safeUi.showToast('Không thể lưu bản nháp vào bộ nhớ trình duyệt. Hãy tải bản nháp JSON về máy.');
       }
-      if (render) safeUi.render(state);
+      if (render || !savedOk) safeUi.render(state);
     },
 
     validateCurrentStudioDraft(pkgOverride = null) {
@@ -2130,6 +2467,7 @@ export function createAppController({
         variantCount: Number(state.examBuilder.variantCount) || 1,
         shuffleQuestions: Boolean(state.examBuilder.shuffleQuestions),
         shuffleOptions: Boolean(state.examBuilder.shuffleOptions),
+        progressive: Boolean(state.examBuilder.progressive),
         resamplePerAttempt: Boolean(state.examBuilder.resamplePerAttempt),
         favorite: Boolean(state.examBuilder.favorite),
         filters: JSON.parse(JSON.stringify(state.examBuilder.filters || {})),
@@ -2239,6 +2577,9 @@ export function createAppController({
 
       confirmReplaceTimedExamIfNeeded(() => {
         const session = createSessionFromBuilderVariant(chosenVariant, tmpl, bundle, { nowMs: now() });
+        if (tmpl.mode === 'matrix' && tmpl.shuffleQuestions !== false) {
+          recordRecentDraw(bundle.scopeKey, session.questionIds, now(), session.attemptId);
+        }
         state.expiredNotice = null;
         persistActiveSession(session);
         state.tab = 'exam';
@@ -2253,6 +2594,17 @@ export function createAppController({
       if (!state.activeExam) return true;
       if (!templateId) return false;
       return state.activeExam.templateId !== templateId;
+    },
+
+    confirmDialog({ title = 'Xác nhận', html = '', confirmLabel = 'Xác nhận', confirmCls = 'btn-primary', onConfirm = null } = {}) {
+      safeUi.openModal({
+        title,
+        html,
+        buttons: [
+          { label: 'Hủy', cls: 'btn-outline' },
+          { label: confirmLabel, cls: confirmCls, onClick: () => { if (onConfirm) onConfirm(); } }
+        ]
+      });
     },
 
     confirmClearStudyData() {

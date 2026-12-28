@@ -26,8 +26,9 @@ import {
 import { buildUnifiedMad101Banks, CH10_TOPIC_UNIFY_MAP } from './questionBank.js';
 
 import { NOTEBOOK } from '../data/fe/notebook.js';
+import { FE_APPLIED_V55 } from '../data/fe/feAppliedV55.js';
 import { ratePT3 } from './gradedBank.js';
-const fePool = [...FE_QUESTIONS, ...buildFeDrills(FE_QUESTIONS), ...FE_REASONING, ...NOTEBOOK];
+const fePool = [...FE_QUESTIONS, ...buildFeDrills(FE_QUESTIONS), ...FE_REASONING, ...NOTEBOOK, ...FE_APPLIED_V55];
 const madDiagramFn = (id, suffix = '0') => getFeDiagramSvg(id, suffix) || getMadDiagramSvg(id, suffix);
 const unifiedBanks = buildUnifiedMad101Banks({
   pt3OldQuestions: MAD_ALL_QUESTIONS.map(ratePT3),
@@ -468,6 +469,16 @@ function validateModuleInternal(mod, mIdx, seenModIds, fieldErrors, warnings, { 
 
     if (!String(q.explanation || '').trim()) {
       pushErr(`${qp}.explanation`, 'question', qIdx, qKey, 'explanation', `Học phần "${modLabel}", câu ${qLabel}: thiếu lời giải.`);
+    }
+
+    if (q.imageDataUrl !== undefined && q.imageDataUrl !== null && q.imageDataUrl !== '') {
+      const validImg =
+        typeof q.imageDataUrl === 'string' &&
+        q.imageDataUrl.length <= 2 * 1024 * 1024 &&
+        /^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/i.test(q.imageDataUrl);
+      if (!validImg) {
+        pushErr(`${qp}.imageDataUrl`, 'question', qIdx, qKey, 'imageDataUrl', `Học phần "${modLabel}", câu ${qLabel}: ảnh đính kèm không hợp lệ hoặc không an toàn.`);
+      }
     }
   });
 

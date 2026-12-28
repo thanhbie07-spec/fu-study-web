@@ -1,5 +1,49 @@
 import { cloneQuestionSnapshot, createAttemptId, filterCustomQuestions, shuffleArray } from './engine.js';
+import { computeDifficultyQuotas, computeGradedPlan, getQuestionFamily, getRecentDrawIds, resolveDifficulty } from './gradedBank.js';
 import { DEFAULT_MAD101_BUNDLE } from './subjectCatalog.js';
+
+const MATRIX_DIFF_RANK = { easy: 0, medium: 1, hard: 2 };
+// Repair local rounding conflicts without losing any row or reusing an ID.
+// Residual paths alternate between tiers, assigned slots and eligible questions.
+function balanceMatrixSlots(slots, assigned, target) {
+  while (true) {
+    const owners = new Map();
+    const byTier = { easy: [], medium: [], hard: [] };
+    for (const [slot, q] of assigned) {
+      owners.set(String(q.id), slot);
+      byTier[resolveDifficulty(q)].push(slot);
+    }
+    const queue = MATRIX_DIFF_LEVELS.filter(t => byTier[t].length > target[t]);
+    const parent = new Map(queue.map(t => [t, null]));
+    function visit(next, from) {
+      if (parent.has(next)) return;
+      parent.set(next, from);
+      queue.push(next);
+    }
+    let end;
+    for (let i = 0; i < queue.length; i++) {
+      const node = queue[i];
+      if (typeof node === 'string') {
+        if (byTier[node].length < target[node]) {
+          end = node;
+          break;
+        }
+        for (const index of byTier[node]) visit(index, node);
+      } else if (typeof node === 'number') {
+        for (const q of slots[node].candidates) visit(q, node);
+      } else {
+        visit(owners.get(String(node.id)) ?? resolveDifficulty(node), node);
+      }
+    }
+    if (!end) return;
+    // Each successful path reduces total unmet quota by one.
+    for (let node = end; node !== null; node = parent.get(node)) {
+      if (typeof node === 'object') assigned.set(parent.get(node), node);
+    }
+  }
+}
+
+const MATRIX_DIFF_LEVELS = ['easy', 'medium', 'hard'];
 
 export const DIFFICULTY_LEVELS = ['easy', 'medium', 'hard', 'unclassified'];
 export const DIFFICULTY_LABELS = {
@@ -10,8 +54,7 @@ export const DIFFICULTY_LABELS = {
 };
 
 export function getQuestionDifficulty(q) {
-  const d = q?.difficulty;
-  return d === 'easy' || d === 'medium' || d === 'hard' ? d : 'unclassified';
+  return resolveDifficulty(q);
 }
 
 export function isOptionShuffleLocked(q) {
@@ -135,7 +178,9 @@ export function evaluateMatrixTemplate(template, bundle = DEFAULT_MAD101_BUNDLE,
   }
 
   const rowStatuses = [];
+  const rowInfos = [];
   const slots = [];
+  const unionById = new Map();
   let totalRequested = 0;
 
   for (let rIdx = 0; rIdx < rows.length; rIdx++) {
@@ -148,6 +193,9 @@ export function evaluateMatrixTemplate(template, bundle = DEFAULT_MAD101_BUNDLE,
       if (row.difficulty && row.difficulty !== 'all' && row.difficulty !== getQuestionDifficulty(q)) return false;
       return true;
     });
+    for (const q of rowCandidates) {
+      unionById.set(String(q.id), q);
+    }
 
     const avail = rowCandidates.length;
     const deficit = Math.max(0, req - avail);
@@ -163,38 +211,205 @@ export function evaluateMatrixTemplate(template, bundle = DEFAULT_MAD101_BUNDLE,
       errors.push(`Hàng "${label}": yêu cầu ${req} câu nhưng chỉ có ${avail} câu khả dụng (thiếu ${deficit} câu).`);
     }
 
-    const shuffledCands = shuffleArray(rowCandidates, rng);
-    for (let k = 0; k < req; k++) {
-      slots.push({ slotIdx: slots.length, rowLabel: label, candidates: shuffledCands });
-    }
+    rowInfos.push({
+      row,
+      req,
+      label,
+      rowCandidates,
+      isFlexible: !row.difficulty || row.difficulty === 'all'
+    });
   }
 
   if (totalRequested === 0) {
     errors.push('Tổng số câu yêu cầu trong ma trận phải >= 1.');
   }
 
-  // Exact bipartite matching (DFS augmenting path) so overlapping rows never duplicate a question
-  const matchQToSlot = new Map();
-  const matchedSlotToQ = new Map();
+  const useMatrixProgressive = Boolean(template?.progressive) && template?.shuffleQuestions !== false;
+  const recent = useMatrixProgressive ? getRecentDrawIds(progress, 3) : null;
+  const isSeen = q => Boolean(progress?.examLatest?.[String(q.id)] || progress?.practiceLatest?.[String(q.id)]);
 
-  function dfs(slotIdx, visitedQ) {
-    const slot = slots[slotIdx];
-    for (const q of slot.candidates) {
-      const qKey = String(q.id);
-      if (visitedQ.has(qKey)) continue;
-      visitedQ.add(qKey);
-      if (!matchQToSlot.has(qKey) || dfs(matchQToSlot.get(qKey), visitedQ)) {
-        matchQToSlot.set(qKey, slotIdx);
-        matchedSlotToQ.set(slotIdx, q);
-        return true;
+  // Compute overall Largest Remainder 30/40/30 quotas when progressive is enabled (no 10-item rhythm).
+  const rowAssignedQuotas = rowInfos.map(info => {
+    if (!useMatrixProgressive || !info.isFlexible || info.req === 0) return null;
+    return { easy: 0, medium: 0, hard: 0 };
+  });
+
+  if (useMatrixProgressive && errors.length === 0 && totalRequested > 0) {
+    const overallPlan = computeGradedPlan([...unionById.values()], totalRequested);
+    const flexTarget = { ...overallPlan.planned };
+
+    // Subtract slots already pinned by explicit row.difficulty
+    let flexSlots = 0;
+    for (const info of rowInfos) {
+      if (info.isFlexible) {
+        flexSlots += info.req;
+      } else if (MATRIX_DIFF_LEVELS.includes(info.row.difficulty)) {
+        flexTarget[info.row.difficulty] -= info.req;
       }
     }
-    return false;
+
+    // Clamp negative deficits (if pinned rows already exceed a tier) and re-balance via Largest Remainder
+    const remQuota = [
+      Math.max(0, flexTarget.easy),
+      Math.max(0, flexTarget.medium),
+      Math.max(0, flexTarget.hard)
+    ];
+    let qSum = remQuota[0] + remQuota[1] + remQuota[2];
+    if (qSum !== flexSlots) {
+      const fallback = computeDifficultyQuotas(flexSlots);
+      remQuota[0] = fallback.easy;
+      remQuota[1] = fallback.medium;
+      remQuota[2] = fallback.hard;
+    }
+
+    // Compute per-row remaining capacity by difficulty for flexible rows
+    const rowRemainingReq = rowInfos.map(info => (info.isFlexible ? info.req : 0));
+    const rowCap = rowInfos.map(info => {
+      const cap = { easy: 0, medium: 0, hard: 0 };
+      if (!info.isFlexible) return cap;
+      for (const q of info.rowCandidates) cap[resolveDifficulty(q)] += 1;
+      return cap;
+    });
+
+    // Assign flexible tier targets proportionally across flexible rows honoring capacity & total target.
+    const tierOrder = [1, 0, 2]; // medium, easy, hard (ties break to easier)
+    const rowTierUsed = rowInfos.map(() => ({ easy: 0, medium: 0, hard: 0 }));
+    for (const tIdx of tierOrder) {
+      const level = MATRIX_DIFF_LEVELS[tIdx];
+      let need = remQuota[tIdx];
+      while (need > 0) {
+        let bestRow = -1;
+        let bestScore = Infinity;
+        for (let r = 0; r < rowInfos.length; r++) {
+          if (!rowInfos[r].isFlexible || rowRemainingReq[r] <= 0 || rowCap[r][level] <= 0) continue;
+          const totalAvailForRow = rowCap[r].easy + rowCap[r].medium + rowCap[r].hard;
+          // Lowest share of THIS tier already assigned to row (proportional distribution across rows!)
+          const tierShare = rowTierUsed[r][level] / Math.max(1, rowInfos[r].req);
+          const score = tierShare * 1000 + totalAvailForRow * 0.01 - rowRemainingReq[r] * 0.1;
+          if (score < bestScore) {
+            bestScore = score;
+            bestRow = r;
+          }
+        }
+        if (bestRow === -1) break;
+        rowAssignedQuotas[bestRow][level] += 1;
+        rowTierUsed[bestRow][level] += 1;
+        rowCap[bestRow][level] -= 1;
+        rowRemainingReq[bestRow] -= 1;
+        need -= 1;
+      }
+    }
+
+    // Fill any unallocated flexible slot from remaining capacity in that row
+    for (let r = 0; r < rowInfos.length; r++) {
+      if (!rowInfos[r].isFlexible) continue;
+      while (rowRemainingReq[r] > 0) {
+        const level = MATRIX_DIFF_LEVELS.find(lv => rowCap[r][lv] > 0);
+        if (!level) break;
+        rowAssignedQuotas[r][level] += 1;
+        rowCap[r][level] -= 1;
+        rowRemainingReq[r] -= 1;
+      }
+    }
   }
 
-  let matchedCount = 0;
-  for (let i = 0; i < slots.length; i++) {
-    if (dfs(i, new Set())) matchedCount++;
+  for (let rIdx = 0; rIdx < rowInfos.length; rIdx++) {
+    const info = rowInfos[rIdx];
+    let shuffledCands = template?.shuffleQuestions === false
+      ? [...info.rowCandidates]
+      : shuffleArray(info.rowCandidates, rng);
+
+    if (useMatrixProgressive) {
+      const seenFam = new Map();
+      const annotated = shuffledCands.map(q => {
+        const fam = getQuestionFamily(q);
+        const famRound = seenFam.get(fam) || 0;
+        seenFam.set(fam, famRound + 1);
+        const rec = recent.idPenalty.get(String(q.id)) || 0;
+        return { q, famRound, seen: isSeen(q) ? 1 : 0, rec, diff: resolveDifficulty(q) };
+      });
+      annotated.sort((a, b) => (a.famRound - b.famRound) || (a.seen - b.seen) || (a.rec - b.rec));
+      shuffledCands = annotated.map(a => a.q);
+    }
+
+    const rowQuota = rowAssignedQuotas[rIdx];
+    const desiredDiffList = [];
+    if (rowQuota) {
+      for (const lv of MATRIX_DIFF_LEVELS) {
+        for (let c = 0; c < rowQuota[lv]; c++) desiredDiffList.push(lv);
+      }
+    }
+
+    for (let k = 0; k < info.req; k++) {
+      const desiredDiff = desiredDiffList[k] || null;
+      const strictCands = desiredDiff
+        ? shuffledCands.filter(q => resolveDifficulty(q) === desiredDiff)
+        : shuffledCands;
+      slots.push({
+        slotIdx: slots.length,
+        rowLabel: info.label,
+        desiredDiff,
+        strictCandidates: strictCands,
+        candidates: shuffledCands
+      });
+    }
+  }
+
+  // Exact bipartite matching (DFS augmenting path) so overlapping rows never duplicate a question.
+  // Phase 1: respect assigned difficulty target per slot when progressive is enabled.
+  // Phase 2: relax unmatched slots to any candidate in the row.
+  // Phase 3: unconstrained safety net so feasible overlapping matrices never fail.
+  function runMatching(useStrictFirst) {
+    const matchQToSlot = new Map();
+    const matchedSlotToQ = new Map();
+
+    function dfs(slotIdx, visitedQ, allowRelax) {
+      const slot = slots[slotIdx];
+      const list = !allowRelax && slot.strictCandidates.length > 0 ? slot.strictCandidates : slot.candidates;
+      for (const q of list) {
+        const qKey = String(q.id);
+        if (visitedQ.has(qKey)) continue;
+        visitedQ.add(qKey);
+        if (!matchQToSlot.has(qKey) || dfs(matchQToSlot.get(qKey), visitedQ, allowRelax)) {
+          matchQToSlot.set(qKey, slotIdx);
+          matchedSlotToQ.set(slotIdx, q);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    let matched = 0;
+    const slotOrder = slots
+      .map((s, idx) => ({ idx, cands: s.strictCandidates.length || s.candidates.length, total: s.candidates.length }))
+      .sort((a, b) => (a.cands - b.cands) || (a.total - b.total))
+      .map(x => x.idx);
+    if (useStrictFirst) {
+      for (const i of slotOrder) {
+        if (dfs(i, new Set(), false)) matched++;
+      }
+      if (matched < slots.length) {
+        for (const i of slotOrder) {
+          if (!matchedSlotToQ.has(i) && dfs(i, new Set(), true)) matched++;
+        }
+      }
+    } else {
+      for (let i = 0; i < slots.length; i++) {
+        if (dfs(i, new Set(), true)) matched++;
+      }
+    }
+    return { matchedCount: matched, matchedSlotToQ };
+  }
+
+  let matchRes = runMatching(useMatrixProgressive);
+  if (useMatrixProgressive && matchRes.matchedCount < totalRequested && errors.length === 0) {
+    matchRes = runMatching(false);
+  }
+  const { matchedCount, matchedSlotToQ } = matchRes;
+
+  if (useMatrixProgressive && matchedCount === totalRequested && !errors.length) {
+    const { planned } = computeGradedPlan([...unionById.values()], totalRequested);
+    balanceMatrixSlots(slots, matchedSlotToQ, planned);
   }
 
   const totalDeficit = Math.max(0, totalRequested - matchedCount);
@@ -273,11 +488,41 @@ export function generateExamVariants(
     const code = codes[vIdx];
     const vRng = createSeededRng(baseSeed + (vIdx + 1) * 7919);
     let orderedQuestions = template.shuffleQuestions ? shuffleArray(baseQuestions, vRng) : [...baseQuestions];
+    if (template.mode === 'matrix' && template.progressive && template.shuffleQuestions) {
+      const tiers = { easy: [], medium: [], hard: [] };
+      for (const q of orderedQuestions) {
+        tiers[resolveDifficulty(q)].push(q);
+      }
+      orderedQuestions = [
+        ...shuffleArray(tiers.easy, vRng),
+        ...shuffleArray(tiers.medium, vRng),
+        ...shuffleArray(tiers.hard, vRng)
+      ];
+    }
 
     if (template.shuffleQuestions && orderedQuestions.length > 1 && vIdx > 0) {
       const prevIds = variants[vIdx - 1].questionIds.map(String).join(',');
       if (orderedQuestions.map(q => String(q.id)).join(',') === prevIds) {
-        orderedQuestions = [...orderedQuestions.slice(1), orderedQuestions[0]];
+        if (template.mode === 'matrix' && template.progressive) {
+          const eCount = orderedQuestions.filter(q => MATRIX_DIFF_RANK[resolveDifficulty(q)] === 0).length;
+          const mCount = orderedQuestions.filter(q => MATRIX_DIFF_RANK[resolveDifficulty(q)] === 1).length;
+          const hCount = orderedQuestions.length - eCount - mCount;
+          if (mCount > 1) {
+            const mSlice = orderedQuestions.slice(eCount, eCount + mCount);
+            orderedQuestions = [
+              ...orderedQuestions.slice(0, eCount),
+              ...mSlice.slice(1), mSlice[0],
+              ...orderedQuestions.slice(eCount + mCount)
+            ];
+          } else if (eCount > 1) {
+            orderedQuestions = [orderedQuestions[1], orderedQuestions[0], ...orderedQuestions.slice(2)];
+          } else if (hCount > 1) {
+            const start = eCount + mCount;
+            orderedQuestions = [...orderedQuestions.slice(0, start), orderedQuestions[start + 1], orderedQuestions[start], ...orderedQuestions.slice(start + 2)];
+          }
+        } else {
+          orderedQuestions = [...orderedQuestions.slice(1), orderedQuestions[0]];
+        }
       }
     }
 
@@ -285,7 +530,10 @@ export function generateExamVariants(
     const questionSnapshots = Object.fromEntries(
       orderedQuestions.map(q => [
         String(q.id),
-        buildShuffledQuestionSnapshot(q, { shuffleOptions: Boolean(template.shuffleOptions), rng: vRng })
+        buildShuffledQuestionSnapshot(
+          bundle.subjectId === 'MAD101' ? { ...q, difficulty: resolveDifficulty(q) } : q,
+          { shuffleOptions: Boolean(template.shuffleOptions), rng: vRng }
+        )
       ])
     );
 
@@ -407,6 +655,7 @@ export function createDefaultBuilderDraft(bundle = DEFAULT_MAD101_BUNDLE) {
     variantCount: 3,
     shuffleQuestions: true,
     shuffleOptions: false,
+    progressive: Boolean(bundle?.subjectId === 'MAD101'),
     resamplePerAttempt: false,
     favorite: false,
     filters: {

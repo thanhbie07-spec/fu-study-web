@@ -627,8 +627,150 @@ export const FE_DIAGRAMS = {
   }
 };
 
+export const FE_V55_DIAGRAMS = {
+  fe_v55_bridge: {
+    title: 'Đồ thị vô hướng 7 đỉnh có cầu và đỉnh cắt (V5.5)',
+    render() {
+      const pts = {
+        a: [55, 65], b: [55, 165], c: [145, 115],
+        d: [235, 115], e: [325, 65], f: [325, 165], g: [415, 165]
+      };
+      const edges = [
+        ['a', 'b'], ['a', 'c'], ['b', 'c'],
+        ['c', 'd'],
+        ['d', 'e'], ['d', 'f'], ['e', 'f'],
+        ['f', 'g']
+      ];
+      return `
+        <svg viewBox="0 0 470 220" role="img" aria-label="Undirected graph with triangle a-b-c, bridge c-d, triangle d-e-f, and pendant edge f-g" class="diagram-svg">
+          <g stroke="#1e293b" stroke-width="2.5" fill="none">
+            ${edges.map(([u, v]) => `<line x1="${pts[u][0]}" y1="${pts[u][1]}" x2="${pts[v][0]}" y2="${pts[v][1]}" />`).join('')}
+          </g>
+          <g fill="#0f766e" stroke="#ffffff" stroke-width="2">
+            ${Object.values(pts).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="8" />`).join('')}
+          </g>
+          <g fill="#0f172a" font-family="Inter, sans-serif" font-size="14" font-weight="800" text-anchor="middle">
+            <text x="55" y="47">a</text>
+            <text x="55" y="192">b</text>
+            <text x="145" y="96">c</text>
+            <text x="235" y="96">d</text>
+            <text x="325" y="47">e</text>
+            <text x="325" y="192">f</text>
+            <text x="415" y="192">g</text>
+          </g>
+        </svg>
+      `.trim();
+    }
+  },
+
+  fe_v55_dijkstra: {
+    title: 'Đồ thị có trọng số 6 đỉnh chạy Dijkstra từ S đến T (V5.5)',
+    render() {
+      const pts = {
+        S: [55, 115], A: [155, 50], B: [275, 50],
+        C: [215, 180], D: [355, 115], T: [445, 115]
+      };
+      const edges = [
+        ['S', 'A', 2, -10, -8],
+        ['S', 'C', 5, -14, 10],
+        ['A', 'B', 2, 0, -12],
+        ['A', 'C', 4, -14, 4],
+        ['B', 'C', 1, 14, 4],
+        ['B', 'D', 2, 12, -10],
+        ['C', 'D', 4, 8, 12],
+        ['C', 'T', 7, 10, 14],
+        ['D', 'T', 1, 0, -12]
+      ];
+      return `
+        <svg viewBox="0 0 500 230" role="img" aria-label="Weighted undirected graph S, A, B, C, D, T for Dijkstra shortest path" class="diagram-svg">
+          <g stroke="#334155" stroke-width="2.4" fill="none">
+            ${edges.map(([u, v]) => `<line x1="${pts[u][0]}" y1="${pts[u][1]}" x2="${pts[v][0]}" y2="${pts[v][1]}" />`).join('')}
+          </g>
+          ${edges.map(([u, v, w, dx, dy]) => {
+            const mx = (pts[u][0] + pts[v][0]) / 2 + dx;
+            const my = (pts[u][1] + pts[v][1]) / 2 + dy;
+            return `<rect x="${mx - 10}" y="${my - 10}" width="20" height="20" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" /><text x="${mx}" y="${my + 5}" text-anchor="middle" fill="#b45309" font-family="Inter, sans-serif" font-size="13" font-weight="800">${w}</text>`;
+          }).join('')}
+          <g fill="#0056b3" stroke="#ffffff" stroke-width="2">
+            ${Object.values(pts).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="14" />`).join('')}
+          </g>
+          <g fill="#ffffff" font-family="Inter, sans-serif" font-size="13" font-weight="800" text-anchor="middle">
+            ${Object.entries(pts).map(([k, [x, y]]) => `<text x="${x}" y="${y + 5}">${k}</text>`).join('')}
+          </g>
+        </svg>
+      `.trim();
+    }
+  },
+
+  fe_v55_bfs_dfs: {
+    title: 'Đồ thị vô hướng 7 đỉnh so sánh cây khung BFS và DFS (V5.5)',
+    render() {
+      const pts = {
+        a: [55, 115], b: [145, 55], c: [145, 175],
+        d: [255, 115], e: [255, 200], f: [365, 175], g: [255, 35]
+      };
+      const edges = [
+        ['a', 'b'], ['a', 'c'], ['b', 'd'], ['b', 'g'],
+        ['c', 'd'], ['c', 'e'], ['d', 'f'], ['e', 'f']
+      ];
+      return `
+        <svg viewBox="0 0 420 235" role="img" aria-label="Undirected graph a..g for BFS and DFS spanning trees" class="diagram-svg">
+          <g stroke="#334155" stroke-width="2.4" fill="none">
+            ${edges.map(([u, v]) => `<line x1="${pts[u][0]}" y1="${pts[u][1]}" x2="${pts[v][0]}" y2="${pts[v][1]}" />`).join('')}
+          </g>
+          <g fill="#7c3aed" stroke="#ffffff" stroke-width="2">
+            ${Object.values(pts).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="13" />`).join('')}
+          </g>
+          <g fill="#ffffff" font-family="Inter, sans-serif" font-size="13" font-weight="800" text-anchor="middle">
+            ${Object.entries(pts).map(([k, [x, y]]) => `<text x="${x}" y="${y + 5}">${k}</text>`).join('')}
+          </g>
+        </svg>
+      `.trim();
+    }
+  },
+
+  fe_v55_mst: {
+    title: 'Đồ thị có trọng số 6 đỉnh tìm cây khung nhỏ nhất (V5.5)',
+    render() {
+      const pts = {
+        A: [60, 115], B: [165, 45], C: [165, 185],
+        D: [295, 45], E: [295, 185], F: [400, 115]
+      };
+      const edges = [
+        ['A', 'B', 2, -10, -8],
+        ['A', 'C', 4, -10, 12],
+        ['B', 'C', 3, -18, 0],
+        ['B', 'D', 5, 0, -14],
+        ['C', 'D', 6, 0, -4],
+        ['C', 'E', 7, 0, 16],
+        ['D', 'E', 8, 18, 0],
+        ['D', 'F', 9, 10, -8],
+        ['E', 'F', 10, 10, 12]
+      ];
+      return `
+        <svg viewBox="0 0 460 230" role="img" aria-label="Weighted undirected graph A..F with 9 edges for Prim and Kruskal MST" class="diagram-svg">
+          <g stroke="#334155" stroke-width="2.4" fill="none">
+            ${edges.map(([u, v]) => `<line x1="${pts[u][0]}" y1="${pts[u][1]}" x2="${pts[v][0]}" y2="${pts[v][1]}" />`).join('')}
+          </g>
+          ${edges.map(([u, v, w, dx, dy]) => {
+            const mx = (pts[u][0] + pts[v][0]) / 2 + dx;
+            const my = (pts[u][1] + pts[v][1]) / 2 + dy;
+            return `<rect x="${mx - 12}" y="${my - 10}" width="24" height="20" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" /><text x="${mx}" y="${my + 5}" text-anchor="middle" fill="#047857" font-family="Inter, sans-serif" font-size="13" font-weight="800">${w}</text>`;
+          }).join('')}
+          <g fill="#0f766e" stroke="#ffffff" stroke-width="2">
+            ${Object.values(pts).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="14" />`).join('')}
+          </g>
+          <g fill="#ffffff" font-family="Inter, sans-serif" font-size="13" font-weight="800" text-anchor="middle">
+            ${Object.entries(pts).map(([k, [x, y]]) => `<text x="${x}" y="${y + 5}">${k}</text>`).join('')}
+          </g>
+        </svg>
+      `.trim();
+    }
+  }
+};
+
 export function getFeDiagramSvg(diagramId, instanceSuffix = '0') {
-  const entry = FE_DIAGRAMS[diagramId];
+  const entry = FE_DIAGRAMS[diagramId] || FE_V55_DIAGRAMS[diagramId];
   if (!entry) return '';
   return entry.render(instanceSuffix);
 }

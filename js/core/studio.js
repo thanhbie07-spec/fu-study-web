@@ -1,4 +1,4 @@
-import { makeScopeKey } from './subjectCatalog.js';
+import { makeScopeKey, validateCustomModule } from './subjectCatalog.js';
 
 export function clonePackage(pkg) {
   return JSON.parse(JSON.stringify(pkg));
@@ -47,7 +47,7 @@ export function createBlankSubjectDraft(existingSubjectIds = []) {
 }
 
 export function createMad101CustomModuleDraft(existingCustomModules = []) {
-  const usedIds = ['PT3', ...(existingCustomModules || []).map(m => m.id)];
+  const usedIds = ['PT3', 'FE', 'ALL', ...(existingCustomModules || []).map(m => m.id)];
   const modId = generateStableId('CUSTOM', usedIds);
   const firstTopic = 'Chủ đề tự soạn 1';
   return {

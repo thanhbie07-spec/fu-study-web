@@ -1,6 +1,8 @@
 import { createAppController } from './core/appController.js';
 import { computeRemainingSeconds } from './core/engine.js';
+import { createPwaManager } from './core/pwa.js';
 import { createWorkspaceStorage } from './core/storage.js';
+import { createSyncManager } from './core/syncManager.js';
 import { EXAM_WARNING_SECONDS, formatMmSs, syncExamTimersInDom } from './core/timerSync.js';
 import { renderAnalyticsView } from './views/analyticsView.js';
 import { renderFlashcardsView } from './views/flashcardsView.js';
@@ -21,7 +23,15 @@ import { renderStudioView } from './views/studioView.js';
 import { renderSubjectsView } from './views/subjectsView.js';
 
 const isTestMode = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('testMode') === '1';
-const storage = createWorkspaceStorage(undefined, { testMode: isTestMode });
+let applyingSync = false;
+const storage = createWorkspaceStorage(undefined, {
+  testMode: isTestMode,
+  onWorkspaceSaved() {
+    if (!applyingSync) syncManager?.markDirty();
+  }
+});
+let pwaManager = null;
+let syncManager = null;
 
 function showToast(message) {
   const el = document.getElementById('app-toast');
@@ -32,10 +42,16 @@ function showToast(message) {
   el._timer = setTimeout(() => el.classList.add('is-hidden'), 3000);
 }
 
+let modalReturnFocus = null;
+
 function closeModal() {
   const modal = document.getElementById('app-modal');
   if (!modal) return;
   modal.classList.add('is-hidden');
+  if (modalReturnFocus && modalReturnFocus.isConnected && typeof modalReturnFocus.focus === 'function') {
+    modalReturnFocus.focus();
+  }
+  modalReturnFocus = null;
 }
 
 function isModalOpen() {
@@ -50,6 +66,7 @@ function openModal({ title, html, buttons }) {
   const actionsEl = document.getElementById('modal-actions');
   if (!modal || !titleEl || !bodyEl || !actionsEl) return;
 
+  modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   titleEl.textContent = title;
   bodyEl.innerHTML = html;
   actionsEl.innerHTML = '';
@@ -67,6 +84,7 @@ function openModal({ title, html, buttons }) {
   }
 
   modal.classList.remove('is-hidden');
+  actionsEl.querySelector('button')?.focus();
 }
 
 function updateTimerTick(remSeconds) {
@@ -232,6 +250,34 @@ function updateHeaderUI(state, bundle) {
     }
   }
 
+  const netBadge = document.getElementById('header-network-badge');
+  if (netBadge && pwaManager) {
+    const pwaSt = pwaManager.getState();
+    if (!pwaSt.online) {
+      netBadge.textContent = '⚡ Ngoại tuyến';
+      netBadge.classList.remove('is-hidden');
+    } else {
+      netBadge.textContent = '';
+      netBadge.classList.add('is-hidden');
+    }
+  }
+
+  const syncBadge = document.getElementById('header-sync-badge');
+  if (syncBadge && syncManager) {
+    const ss = syncManager.getState();
+    if (ss.token) {
+      syncBadge.textContent =
+        ss.status === 'syncing' ? '↻ Đang đồng bộ'
+          : ss.status === 'offline_queued' ? '● Chờ mạng'
+            : ss.status === 'error' ? '⚠ Lỗi đồng bộ'
+              : `✓ ${ss.user?.displayName || ss.user?.username || 'Đã đồng bộ'}`;
+      syncBadge.classList.remove('is-hidden');
+    } else {
+      syncBadge.textContent = '';
+      syncBadge.classList.add('is-hidden');
+    }
+  }
+
   const testBanner = document.getElementById('test-mode-banner');
   if (testBanner) {
     testBanner.classList.toggle('is-hidden', !isTestMode);
@@ -270,6 +316,26 @@ function updateHeaderUI(state, bundle) {
       expiredBanner.classList.remove('is-hidden');
     } else {
       expiredBanner.classList.add('is-hidden');
+    }
+  }
+
+  const updateBanner = document.getElementById('pwa-update-banner');
+  const updateText = document.getElementById('pwa-update-text');
+  const applyUpdateBtn = document.getElementById('btn-pwa-apply-update');
+  if (updateBanner && updateText && pwaManager) {
+    const pwaSt = pwaManager.getState();
+    if (pwaSt.updateAvailable && !pwaSt.updateDismissed) {
+      const inSessionOrExam = Boolean(state.activeExam) || Boolean(controller?.isInActiveWorkspace?.());
+      updateText.textContent = inSessionOrExam
+        ? 'Đã có bản cập nhật FU Study mới. Hệ thống không tự tải lại khi bạn đang làm bài — hãy cập nhật sau khi nộp bài.'
+        : 'Đã có phiên bản FU Study mới sẵn sàng.';
+      if (applyUpdateBtn) {
+        applyUpdateBtn.disabled = inSessionOrExam;
+        applyUpdateBtn.classList.toggle('is-hidden', inSessionOrExam);
+      }
+      updateBanner.classList.remove('is-hidden');
+    } else {
+      updateBanner.classList.add('is-hidden');
     }
   }
 }
@@ -349,6 +415,7 @@ function render(state) {
     });
   } else if (state.tab === 'home') {
     renderHomeView(root, {
+      searchBundles: [...state.catalog.getSubjects().flatMap(s => s.modules), state.catalog.getMad101BankBundle('ALL')],
       progress: state.progress,
       activeSession: state.activeSession,
       expiredNotice: state.expiredNotice,
@@ -419,6 +486,10 @@ function render(state) {
       progress: state.progress,
       bundle,
       isTestMode,
+      pwaState: pwaManager ? pwaManager.getState() : null,
+      pwaManager,
+      syncState: syncManager ? syncManager.getState() : null,
+      syncManager,
       actions
     });
   }
@@ -506,6 +577,34 @@ function initApp() {
     controller.actions.dismissExpiredNotice();
   });
 
+  document.getElementById('btn-pwa-apply-update')?.addEventListener('click', () => {
+    if (controller.state.activeExam || controller.isInActiveWorkspace()) {
+      showToast('Hãy hoàn thành hoặc nộp bài trước khi cập nhật ứng dụng.');
+      return;
+    }
+    pwaManager?.applyUpdate();
+  });
+  document.getElementById('btn-pwa-dismiss-update')?.addEventListener('click', () => {
+    pwaManager?.dismissUpdate();
+  });
+
+  const appModal = document.getElementById('app-modal');
+  appModal?.addEventListener('click', e => {
+    if (e.target === appModal) closeModal();
+  });
+  document.addEventListener('keydown', e => {
+    if (!isModalOpen() || e.key !== 'Tab') return;
+    const focusables = [...appModal.querySelectorAll('button,input,select,textarea,a[href]')]
+      .filter(el => el.offsetWidth && !el.disabled);
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (document.activeElement === (e.shiftKey ? first : last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first)?.focus();
+    }
+  });
+
   document.addEventListener('keydown', e => {
     const isInputFocused = Boolean(e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName));
     controller.handleKeydown(e.key, isInputFocused);
@@ -521,6 +620,28 @@ function initApp() {
   window.addEventListener('resize', syncClockOnResume);
 
   controller.init();
+  pwaManager = createPwaManager({
+    onChange: () => {
+      updateHeaderUI(controller.state, controller.getCurrentBundle());
+      if (controller.state.tab === 'settings') render(controller.state);
+    }
+  });
+  pwaManager.register();
+
+  syncManager = createSyncManager({
+    testMode: isTestMode,
+    getWorkspace: () => controller.state.workspace,
+    applyMergedWorkspace(mergedWs) {
+      applyingSync = true;
+      try { return controller.actions.applySyncedWorkspace(mergedWs); }
+      finally { applyingSync = false; }
+    },
+    onStateChange: () => {
+      updateHeaderUI(controller.state, controller.getCurrentBundle());
+      if (controller.state.tab === 'settings') render(controller.state);
+    }
+  });
+
   document.body.dataset.appReady = '1';
 }
 

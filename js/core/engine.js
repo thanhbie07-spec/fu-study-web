@@ -10,8 +10,19 @@ import {
   normalizeQuestionId,
   questionIdKey
 } from './questionId.js';
+import { gradedSample, resolveDifficulty } from './gradedBank.js';
 import { getFlashcardStats } from './srs.js';
 import { DEFAULT_MAD101_BUNDLE, getDefaultExamConfig } from './subjectCatalog.js';
+
+const ENGINE_DIFF_RANK = { easy: 0, medium: 1, hard: 2 };
+
+export const ERROR_CAUSE_OPTIONS = [
+  { key: 'chua_hieu', label: 'Chưa hiểu' },
+  { key: 'tinh_nham', label: 'Tính nhầm' },
+  { key: 'doc_nham', label: 'Đọc nhầm' },
+  { key: 'thieu_thoi_gian', label: 'Thiếu thời gian' }
+];
+export const VALID_ERROR_CAUSES = new Set(ERROR_CAUSE_OPTIONS.map(o => o.key));
 
 export function getLocalDateIso(nowMs = Date.now()) {
   const d = new Date(nowMs);
@@ -35,6 +46,7 @@ export function createEmptyProgress(bundle = DEFAULT_MAD101_BUNDLE) {
     practiceLatest: {},
     examHistory: [],
     practiceSessions: [],
+    attemptErrorCauses: {},
     flashcards: {},
     savedCustomExams: [],
     examTemplates: [],
@@ -47,6 +59,7 @@ export function createEmptyProgress(bundle = DEFAULT_MAD101_BUNDLE) {
     },
     dailyChecklist: {},
     activityLog: {},
+    recentDraws: [],
     preferences: {
       theme: 'light',
       sidebarCollapsed: false
@@ -133,6 +146,7 @@ export function cloneQuestionSnapshot(q) {
     ...(q.verificationStatus ? { verificationStatus: q.verificationStatus } : {}),
     ...(q.answerDiscrepancy ? { answerDiscrepancy: q.answerDiscrepancy } : {}),
     ...(q.sourceImage ? { sourceImage: q.sourceImage } : {}),
+    ...(q.imageDataUrl ? { imageDataUrl: q.imageDataUrl } : {}),
     ...(q.cropImage ? { cropImage: q.cropImage } : {}),
     ...(q.sourceKey ? { sourceKey: q.sourceKey } : {}),
     ...(Number.isInteger(q.sourceSlotNumber) ? { sourceSlotNumber: q.sourceSlotNumber } : {}),
@@ -197,12 +211,16 @@ export function checkExamConfigAvailability(modeKey, bundle = DEFAULT_MAD101_BUN
 
 export function generateExamSession(
   modeKey,
-  { nowMs = Date.now(), rng = Math.random, bundle = DEFAULT_MAD101_BUNDLE } = {}
+  { nowMs = Date.now(), rng = Math.random, bundle = DEFAULT_MAD101_BUNDLE, progress = null, progressive = null } = {}
 ) {
   const avail = checkExamConfigAvailability(modeKey, bundle);
   if (!avail.ok) throw new Error(avail.error);
 
   const { cfg, pool, targetCount } = avail;
+  const isOrdered = Boolean(cfg.selection?.ordered) || cfg.selection?.shuffle === false;
+  const useProgressive = progressive !== null
+    ? Boolean(progressive) && !isOrdered
+    : bundle.subjectId === 'MAD101' && !isOrdered;
   let selected = [];
 
   if (cfg.selection?.ordered) {
@@ -213,9 +231,23 @@ export function generateExamSession(
   ) {
     const ch10Bank = pool.filter(q => q.chapter === 10);
     const ch11Bank = pool.filter(q => q.chapter === 11);
-    const s10 = cfg.selection.ch10 > 0 ? shuffleArray(ch10Bank, rng).slice(0, cfg.selection.ch10) : [];
-    const s11 = cfg.selection.ch11 > 0 ? shuffleArray(ch11Bank, rng).slice(0, cfg.selection.ch11) : [];
-    selected = cfg.selection.shuffle ? shuffleArray([...s10, ...s11], rng) : [...s10, ...s11];
+    const s10 = cfg.selection.ch10 > 0
+      ? useProgressive
+        ? gradedSample(shuffleArray(ch10Bank, rng), cfg.selection.ch10, progress, false)
+        : shuffleArray(ch10Bank, rng).slice(0, cfg.selection.ch10)
+      : [];
+    const s11 = cfg.selection.ch11 > 0
+      ? useProgressive
+        ? gradedSample(shuffleArray(ch11Bank, rng), cfg.selection.ch11, progress, false)
+        : shuffleArray(ch11Bank, rng).slice(0, cfg.selection.ch11)
+      : [];
+    selected = useProgressive
+      ? [...s10, ...s11].sort((a, b) => ENGINE_DIFF_RANK[resolveDifficulty(a)] - ENGINE_DIFF_RANK[resolveDifficulty(b)])
+      : cfg.selection.shuffle
+        ? shuffleArray([...s10, ...s11], rng)
+        : [...s10, ...s11];
+  } else if (useProgressive) {
+    selected = gradedSample(shuffleArray(pool, rng), targetCount, progress, false);
   } else {
     selected = (cfg.selection?.shuffle !== false ? shuffleArray(pool, rng) : [...pool]).slice(0, targetCount);
   }
@@ -257,6 +289,9 @@ export function generatePracticeSession({
   title = 'Luyện tập theo chủ đề',
   source = 'custom',
   useExpandedBank = true,
+  progress = null,
+  progressive = null,
+  shuffle = true,
   nowMs = Date.now(),
   rng = Math.random,
   bundle = DEFAULT_MAD101_BUNDLE
@@ -301,10 +336,17 @@ export function generatePracticeSession({
     shortBadge = `Luyện ${topics.length} CĐ`;
   }
 
+  const useProgressivePrac = shuffle !== false && (
+    progressive !== null ? Boolean(progressive) : bundle.subjectId === 'MAD101'
+  );
   const selected =
     Array.isArray(questionIds) && questionIds.length > 0
       ? pool.slice(0, actualCount)
-      : shuffleArray(pool, rng).slice(0, actualCount);
+      : shuffle === false
+        ? pool.slice(0, actualCount)
+        : useProgressivePrac
+          ? gradedSample(shuffleArray(pool, rng), actualCount, progress, false)
+          : shuffleArray(pool, rng).slice(0, actualCount);
 
   return {
     requestedCount,
@@ -637,13 +679,18 @@ export function toggleLessonLearned(progress, topic, nowMs = Date.now()) {
 export function toggleStarred(progress, questionId, questionsById = ALL_QUESTIONS_BY_ID) {
   const key = questionIdKey(questionId, questionsById);
   if (key === null) return progress;
-  const nextStarred = { ...progress.starred };
-  if (nextStarred[key]) {
-    delete nextStarred[key];
+  const starred = { ...progress.starred };
+  const starTimes = { ...progress.starTimes };
+  const removed = { ...progress.tombstones?.starred };
+  const stamp = Math.max(Date.now(), (Number(starTimes[key]) || 0) + 1, (Number(removed[key]) || 0) + 1);
+  if (starred[key]) {
+    delete starred[key];
+    removed[key] = stamp;
   } else {
-    nextStarred[key] = true;
+    starred[key] = true;
+    starTimes[key] = stamp;
   }
-  return { ...progress, starred: nextStarred };
+  return { ...progress, starred, starTimes, tombstones: { ...progress.tombstones, starred: removed } };
 }
 
 export function getNextRecommendedAction(progress, activeSession, nowMs = Date.now()) {
@@ -954,8 +1001,14 @@ export function generateCustomExamSession(
 
   const requestedCount = Math.max(1, Number(config.questionCount) || availableCount);
   const actualCount = Math.min(availableCount, requestedCount);
-  const ordered = config.shuffle !== false ? shuffleArray(filtered, rng) : filtered;
-  const selected = ordered.slice(0, actualCount);
+  const useProgressiveCustom = config.shuffle !== false && (
+    config.progressive !== undefined ? Boolean(config.progressive) : bundle.subjectId === 'MAD101'
+  );
+  const selected = config.shuffle === false
+    ? filtered.slice(0, actualCount)
+    : useProgressiveCustom
+      ? gradedSample(shuffleArray(filtered, rng), actualCount, progress, false)
+      : shuffleArray(filtered, rng).slice(0, actualCount);
 
   const minutes = Math.max(1, Number(config.minutes) || 20);
   const durationSeconds = minutes * 60;
@@ -1005,4 +1058,86 @@ export function logDailyActivity(progress, dateIso, deltas = {}) {
   };
 
   return { ...progress, activityLog: log };
+}
+
+/**
+ * Lưu nguyên nhân sai/bỏ trống do người dùng tự chọn theo từng lượt thi & mã câu.
+ * Tuyệt đối không phỏng đoán nguyên nhân.
+ */
+export function setAttemptErrorCause(progress, attemptId, questionId, cause, nowMs = Date.now()) {
+  if (!progress || !attemptId || questionId === null || questionId === undefined) return progress;
+  const attKey = String(attemptId).trim();
+  const qKey = String(questionId).trim();
+  if (!attKey || !qKey) return progress;
+
+  const cleanCause = cause === null || cause === undefined || cause === '' ? null : String(cause).trim();
+  if (cleanCause !== null && !VALID_ERROR_CAUSES.has(cleanCause)) return progress;
+
+  const allCauses = progress.attemptErrorCauses && typeof progress.attemptErrorCauses === 'object'
+    ? progress.attemptErrorCauses
+    : {};
+  const attMap = allCauses[attKey] && typeof allCauses[attKey] === 'object' ? { ...allCauses[attKey] } : {};
+  const prevEntry = attMap[qKey];
+  attMap[qKey] = {
+    cause: cleanCause,
+    updatedAt: Math.max(Number(nowMs) || Date.now(), (Number(prevEntry?.updatedAt) || 0) + 1)
+  };
+  return {
+    ...progress,
+    attemptErrorCauses: {
+      ...allCauses,
+      [attKey]: attMap
+    }
+  };
+}
+
+/**
+ * Tổng hợp nguyên nhân sai/bỏ trống của một lượt thi từ dữ liệu người dùng tự gắn nhãn.
+ */
+export function summarizeAttemptErrorCauses(examRecord, progress, activeLookup = null) {
+  const details = Array.isArray(examRecord?.details) ? examRecord.details : [];
+  const wrongOrBlank = details.filter(d => d && !d.isCorrect);
+  const attKey = examRecord?.attemptId ? String(examRecord.attemptId) : '';
+  const attMap = (attKey && progress?.attemptErrorCauses?.[attKey]) || {};
+
+  const buckets = new Map();
+  for (const opt of ERROR_CAUSE_OPTIONS) {
+    buckets.set(opt.key, {
+      key: opt.key,
+      label: opt.label,
+      count: 0,
+      questionIds: [],
+      activeQuestionIds: []
+    });
+  }
+
+  const untaggedQuestionIds = [];
+  const activeUntaggedQuestionIds = [];
+  let taggedCount = 0;
+
+  for (const d of wrongOrBlank) {
+    const qId = d.questionId;
+    const cause = attMap[String(qId)]?.cause || null;
+    const isActive = activeLookup ? Boolean(activeLookup[String(qId)]) : true;
+    if (cause && buckets.has(cause)) {
+      const b = buckets.get(cause);
+      b.count += 1;
+      b.questionIds.push(qId);
+      if (isActive) b.activeQuestionIds.push(qId);
+      taggedCount += 1;
+    } else {
+      untaggedQuestionIds.push(qId);
+      if (isActive) activeUntaggedQuestionIds.push(qId);
+    }
+  }
+
+  const groups = [...buckets.values()].filter(g => g.count > 0);
+  return {
+    totalWrongOrBlank: wrongOrBlank.length,
+    taggedCount,
+    untaggedCount: untaggedQuestionIds.length,
+    groups,
+    untaggedQuestionIds,
+    activeUntaggedQuestionIds
+  };
 }

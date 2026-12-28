@@ -178,6 +178,7 @@ export function renderExamBuilderSection(
         <button type="button" class="btn btn-sm ${builder.mode === 'fixed' ? 'btn-blue' : 'btn-outline'} eb-mode-btn" data-mode="fixed">Chọn thủ công từng câu</button>
         <label><input id="eb-shuf-q" type="checkbox" ${builder.shuffleQuestions ? 'checked' : ''} /> Trộn thứ tự câu</label>
         <label><input id="eb-shuf-opt" type="checkbox" ${builder.shuffleOptions ? 'checked' : ''} /> Trộn đáp án</label>
+        ${builder.mode === 'matrix' ? `<label><input id="eb-progressive" type="checkbox" ${builder.progressive ? 'checked' : ''} /> Tăng dần độ khó (30/40/30)</label>` : ''}
         <label><input id="eb-resample" type="checkbox" ${builder.resamplePerAttempt ? 'checked' : ''} /> Lấy mẫu mới mỗi lần thi</label>
       </div>
 
@@ -242,6 +243,7 @@ export function renderExamBuilderSection(
   container.querySelectorAll('.eb-mode-btn').forEach(btn => btn.addEventListener('click', () => actions.updateExamBuilder({ mode: btn.dataset.mode, generatedVariants: [] })));
   container.querySelector('#eb-shuf-q')?.addEventListener('change', e => actions.updateExamBuilder({ shuffleQuestions: Boolean(e.target.checked), generatedVariants: [] }));
   container.querySelector('#eb-shuf-opt')?.addEventListener('change', e => actions.updateExamBuilder({ shuffleOptions: Boolean(e.target.checked), generatedVariants: [] }));
+  container.querySelector('#eb-progressive')?.addEventListener('change', e => actions.updateExamBuilder({ progressive: Boolean(e.target.checked), generatedVariants: [] }));
   container.querySelector('#eb-resample')?.addEventListener('change', e => actions.updateExamBuilder({ resamplePerAttempt: Boolean(e.target.checked) }));
 
   const syncFilter = (key, val) => actions.updateExamBuilder({ filters: { ...(builder.filters || {}), [key]: val }, generatedVariants: [] });

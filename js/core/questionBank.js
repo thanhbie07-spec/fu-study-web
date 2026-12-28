@@ -364,24 +364,140 @@ export function buildUnifiedMad101Banks({
   };
 }
 
-import { gradedSample } from './gradedBank.js';
+import {
+  computeGradedPlan,
+  getQuestionFamily,
+  getRecentDrawIds,
+  gradedSample,
+  resolveDifficulty
+} from './gradedBank.js';
+
+export { computeGradedPlan };
+
+const BANK_INDEX_CACHE = new WeakMap();
+
+export function createBankIndex(questions = []) {
+  const byId = new Map();
+  const byTopic = new Map();
+  const byChapter = new Map();
+  const byDifficulty = { easy: [], medium: [], hard: [] };
+  const byFamily = new Map();
+  const familyById = new Map();
+  const orderById = new Map();
+  const notebookQuestions = [];
+
+  for (let i = 0; i < questions.length; i += 1) {
+    const q = questions[i];
+    if (!q) continue;
+    const key = String(q.id);
+    byId.set(key, q);
+    orderById.set(key, i);
+
+    const ch = Number(q.chapter);
+    let chArr = byChapter.get(ch);
+    if (!chArr) { chArr = []; byChapter.set(ch, chArr); }
+    chArr.push(q);
+
+    if (q.topic) {
+      let tArr = byTopic.get(q.topic);
+      if (!tArr) { tArr = []; byTopic.set(q.topic, tArr); }
+      tArr.push(q);
+    }
+
+    const diff = resolveDifficulty(q);
+    byDifficulty[diff].push(q);
+
+    const fam = getQuestionFamily(q);
+    familyById.set(key, fam);
+    let fArr = byFamily.get(fam);
+    if (!fArr) { fArr = []; byFamily.set(fam, fArr); }
+    fArr.push(q);
+
+    if (q.photo) notebookQuestions.push(q);
+  }
+
+  return { byId, byTopic, byChapter, byDifficulty, byFamily, familyById, orderById, notebookQuestions };
+}
+
+function getBankIndex(questions = []) {
+  if (!Array.isArray(questions)) return createBankIndex([]);
+  let idx = BANK_INDEX_CACHE.get(questions);
+  if (!idx) {
+    idx = createBankIndex(questions);
+    BANK_INDEX_CACHE.set(questions, idx);
+  }
+  return idx;
+}
 
 export function filterBankQuestions(questions = [], filters = {}, progress = null) {
   const chaptersSet = new Set((filters.chapters || []).map(Number).filter(Number.isFinite));
   const topicsSet = new Set((filters.topics || []).filter(Boolean));
+  const difficultiesSet = new Set(
+    (filters.difficulties || []).filter(d => d === 'easy' || d === 'medium' || d === 'hard')
+  );
   const originFilter = filters.originFilter || 'all';
   const onlyUnseen = Boolean(filters.onlyUnseen);
   const onlyWrong = Boolean(filters.onlyWrong);
   const onlyStarred = Boolean(filters.onlyStarred);
+  const notebookOnly = Boolean(filters.notebookOnly);
 
   const qStats = progress?.questionStats || {};
   const mistakes = progress?.mistakeBook || {};
   const starred = progress?.starred || {};
 
-  return questions.filter(q => {
-    if (filters.notebookOnly && !q.photo) return false;
+  // Use narrowest indexed candidate list to avoid scanning full bank when possible.
+  let source = questions;
+  const needsOrderRestore = false;
+  let sortByOrder = needsOrderRestore;
+
+  if (questions.length > 0) {
+    const idx = getBankIndex(questions);
+    if (notebookOnly) {
+      source = idx.notebookQuestions;
+    } else if (onlyWrong) {
+      source = [];
+      for (const [k, m] of Object.entries(mistakes)) {
+        if (m?.status === 'needs_review') {
+          const q = idx.byId.get(String(k));
+          if (q) source.push(q);
+        }
+      }
+      sortByOrder = true;
+    } else if (onlyStarred) {
+      source = [];
+      for (const [k, v] of Object.entries(starred)) {
+        if (v) {
+          const q = idx.byId.get(String(k));
+          if (q) source.push(q);
+        }
+      }
+      sortByOrder = true;
+    } else if (topicsSet.size > 0) {
+      source = [];
+      for (const t of topicsSet) {
+        const arr = idx.byTopic.get(t);
+        if (arr) source.push(...arr);
+      }
+      sortByOrder = topicsSet.size > 1;
+    } else if (chaptersSet.size > 0) {
+      source = [];
+      for (const ch of chaptersSet) {
+        const arr = idx.byChapter.get(ch);
+        if (arr) source.push(...arr);
+      }
+      sortByOrder = chaptersSet.size > 1;
+    }
+
+    if (sortByOrder && source.length > 1) {
+      source.sort((a, b) => (idx.orderById.get(String(a.id)) ?? 0) - (idx.orderById.get(String(b.id)) ?? 0));
+    }
+  }
+
+  return source.filter(q => {
+    if (notebookOnly && !q.photo) return false;
     if (chaptersSet.size > 0 && !chaptersSet.has(Number(q.chapter))) return false;
     if (topicsSet.size > 0 && !topicsSet.has(q.topic)) return false;
+    if (difficultiesSet.size > 0 && !difficultiesSet.has(resolveDifficulty(q))) return false;
 
     if (originFilter === 'official' && q.origin === 'self_authored') return false;
     if (originFilter === 'self_authored' && q.origin !== 'self_authored') return false;
@@ -525,21 +641,92 @@ export function reviewSummary(bank, candidates, progress) {
   return { mistakes, topics };
 }
 
+const DIFF_SORT_RANK = { easy: 0, medium: 1, hard: 2 };
+
 function sampleForReview(pool, count, progress, shuffleQuestions, rng, filters, bank) {
   const rank = filters.prioritizeReview ? reviewPriorities(bank, progress).rank : () => 0;
-  // Take one per topic before repeating within each priority tier.
-  const seen = new Map();
-  const picked = sampleUniformQuestions(pool, pool.length, { rng }).map(q => {
-    const priority = rank(q);
-    const key = JSON.stringify([priority, q.topic]);
-    const round = filters.balanceTopics ? (seen.get(key) || 0) : 0;
-    seen.set(key, round + 1);
-    return { q, priority, round };
-  }).sort((a, b) => a.priority - b.priority || a.round - b.round)
-    .slice(0, count).map(row => row.q);
-  if (shuffleQuestions) return sampleUniformQuestions(picked, count, { rng });
-  const selected = new Set(picked);
-  return pool.filter(q => selected.has(q));
+  const idx = getBankIndex(bank);
+  const recent = getRecentDrawIds(progress, 3, idx.familyById);
+  const useProgressive = Boolean(filters.progressive) && shuffleQuestions;
+
+  // Group candidates by priority tier:
+  // -1 = mistakes (needs_review), [0, 0.7) = weak topics (ordered weakest first), 1 = rest
+  const shuffled = sampleUniformQuestions(pool, pool.length, { rng });
+  const tierMap = new Map();
+  for (const q of shuffled) {
+    const p = filters.prioritizeReview ? (rank(q) === -1 ? -1 : rank(q) < 1 ? 0 : 1) : 0;
+    const topicAccuracy = rank(q);
+    if (!tierMap.has(p)) tierMap.set(p, []);
+    tierMap.get(p).push({ q, topicAccuracy });
+  }
+
+  const orderedTiers = [-1, 0, 1].filter(t => tierMap.has(t));
+  const selected = [];
+  const usedFamilies = new Map();
+  const isSeen = idStr => Boolean(
+    progress?.examLatest?.[idStr] ||
+    progress?.practiceLatest?.[idStr] ||
+    (progress?.questionStats?.[idStr]?.attempts || 0) > 0
+  );
+
+  for (const tier of orderedTiers) {
+    const remainingSlots = count - selected.length;
+    if (remainingSlots <= 0) break;
+    const items = tierMap.get(tier);
+
+    // For remaining (non-mistake, non-weak) tier with progressive ON, draw with 30/40/30 gradedSample
+    if (tier === 1 && useProgressive && items.length > remainingSlots) {
+      const graded = gradedSample(
+        items.map(x => x.q),
+        remainingSlots,
+        progress,
+        { balanceTopics: Boolean(filters.balanceTopics), familyById: idx.familyById }
+      );
+      for (const q of graded) {
+        const fam = idx.familyById.get(String(q.id)) || getQuestionFamily(q);
+        usedFamilies.set(fam, (usedFamilies.get(fam) || 0) + 1);
+      }
+      selected.push(...graded);
+      continue;
+    }
+
+    // Pick within tier respecting topic balance, per-tier family diversity, unseen & recent 3 draws
+    const seenTopic = new Map();
+    const seenFamInTier = new Map();
+    const scored = items.map(item => {
+      const idStr = String(item.q.id);
+      const fam = idx.familyById.get(idStr) || getQuestionFamily(item.q);
+      const topicRound = filters.balanceTopics ? (seenTopic.get(item.q.topic) || 0) : 0;
+      seenTopic.set(item.q.topic, topicRound + 1);
+      const famRound = (usedFamilies.get(fam) || 0) + (seenFamInTier.get(fam) || 0);
+      seenFamInTier.set(fam, (seenFamInTier.get(fam) || 0) + 1);
+      const seenFlag = isSeen(idStr) ? 1 : 0;
+      const recId = recent.idPenalty.get(idStr) || 0;
+      const weakBoost = tier === 0 ? item.topicAccuracy : 0;
+      return { q: item.q, fam, topicRound, famRound, seenFlag, recId, weakBoost };
+    }).sort((a, b) =>
+      (filters.balanceTopics ? (a.topicRound - b.topicRound) || (a.weakBoost - b.weakBoost) : (a.weakBoost - b.weakBoost)) ||
+      (a.famRound - b.famRound) ||
+      (a.seenFlag - b.seenFlag) ||
+      (a.recId - b.recId)
+    );
+
+    const tierPicked = scored.slice(0, remainingSlots).map(x => {
+      usedFamilies.set(x.fam, (usedFamilies.get(x.fam) || 0) + 1);
+      return x.q;
+    });
+
+    if (useProgressive) {
+      tierPicked.sort((a, b) => DIFF_SORT_RANK[resolveDifficulty(a)] - DIFF_SORT_RANK[resolveDifficulty(b)]);
+    }
+    selected.push(...tierPicked);
+  }
+
+  if (!shuffleQuestions) {
+    const pickedSet = new Set(selected);
+    return pool.filter(q => pickedSet.has(q));
+  }
+  return selected;
 }
 
 function defaultSnapshotBuilder(q, { shuffleOptions = true, rng = Math.random } = {}) {
@@ -615,8 +802,12 @@ export function buildBankQuizSession({
     if (!val.ok) {
       return { session: null, validation: val, error: val.message };
     }
+    const bankIndex = getBankIndex(bankQuestions);
     picked = config.filters?.progressive && !config.filters.prioritizeReview && shuffleQuestions
-      ? gradedSample(sampleUniformQuestions(pool, pool.length, { rng }), val.count, progress, config.filters.balanceTopics)
+      ? gradedSample(sampleUniformQuestions(pool, pool.length, { rng }), val.count, progress, {
+          balanceTopics: Boolean(config.filters.balanceTopics),
+          familyById: bankIndex.familyById
+        })
       : config.filters?.prioritizeReview || config.filters?.balanceTopics
       ? sampleForReview(pool, val.count, progress, shuffleQuestions, rng, config.filters, bankQuestions)
       : sampleUniformQuestions(pool, val.count, { shuffleQuestions, rng });

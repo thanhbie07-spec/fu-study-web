@@ -34,6 +34,12 @@ export function renderQuestionCardHtml({
     includeDiagram && question.diagramId
       ? `<div class="svg-frame" style="margin: 12px 0;">${getDiagramSvg(question.diagramId, `${question.id}_${instanceKey}`)}</div>`
       : '';
+  const safeImgDataUrl =
+    includeDiagram &&
+    typeof question.imageDataUrl === 'string' &&
+    /^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/i.test(question.imageDataUrl)
+      ? `<div class="q-image-frame" style="margin: 12px 0;"><img src="${escapeHtml(question.imageDataUrl)}" alt="Hình minh họa câu ${escapeHtml(String(question.id))}" loading="lazy" style="max-width:100%; height:auto; border-radius:8px; border:1px solid var(--border); display:block; margin:0 auto;" /></div>`
+      : '';
 
   const optionsHtml = question.options
     .map((optText, idx) => {
@@ -123,7 +129,7 @@ export function renderQuestionCardHtml({
           ${headerNumber}
           ${sourceSlotBadge}
           ${originBadge}
-          ${['easy','medium','hard'].includes(question.difficulty) ? `<span class="status-pill">${({easy:'Dễ',medium:'Trung bình',hard:'Khó'})[question.difficulty]}</span>` : ''}
+          ${['easy','medium','hard'].includes(question.difficulty) ? `<span class="status-pill ${({easy:'pill-green',medium:'pill-amber',hard:'pill-red'})[question.difficulty]} diff-badge" data-difficulty="${question.difficulty}">${({easy:'Dễ',medium:'Trung bình',hard:'Khó'})[question.difficulty]}</span>` : ''}
           <span class="status-pill pill-slate">${escapeHtml(question.topic)}</span>
           ${starBadge}
         </div>
@@ -133,6 +139,7 @@ export function renderQuestionCardHtml({
     bodyHtml: `
       ${includePrompt ? `<div class="q-prompt" style="margin-top: 12px;">${renderSafeText(question.question, trustedHtml)}</div>` : ''}
       ${diagramHtml}
+      ${safeImgDataUrl}
       <div class="options-stack" role="radiogroup" aria-label="Lựa chọn đáp án" style="margin-top: 14px;">
         ${optionsHtml}
       </div>

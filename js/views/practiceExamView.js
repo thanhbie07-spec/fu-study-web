@@ -1,6 +1,12 @@
 import { renderQuestionCardHtml } from '../components/questionRenderer.js';
 import { compareTemplateAttempts } from '../core/examBuilder.js';
-import { computeRemainingSeconds, filterCustomQuestions, resolveSessionQuestion } from '../core/engine.js';
+import {
+  ERROR_CAUSE_OPTIONS,
+  computeRemainingSeconds,
+  filterCustomQuestions,
+  resolveSessionQuestion,
+  summarizeAttemptErrorCauses
+} from '../core/engine.js';
 import { renderExamBuilderSection } from './examBuilderView.js';
 import { renderMathIn } from '../core/math.js';
 import { escapeHtml } from '../core/sanitize.js';
@@ -16,7 +22,7 @@ export function renderPracticeHubView(
   root,
   { activeSession, bundle = DEFAULT_MAD101_BUNDLE, nowMs, practiceDraftSelection, actions }
 ) {
-  const allQuestions = bundle.bankQuestions || bundle.allQuestions;
+  const allQuestions = bundle.allQuestions;
   const topics = bundle.topics;
   const hasOrigins = allQuestions.some(q => q.origin === 'self_authored');
   const originFilter = practiceDraftSelection.originFilter || 'all';
@@ -177,7 +183,7 @@ export function renderExamHubView(
   const configs = isTestMode && bundle.testExamConfig
     ? [...bundle.examConfigs, bundle.testExamConfig]
     : bundle.examConfigs;
-  const allQuestions = bundle.bankQuestions || bundle.allQuestions;
+  const allQuestions = bundle.allQuestions;
   const topics = bundle.topics;
 
   const defaultExamCfg = getDefaultExamConfig(bundle);
@@ -584,6 +590,11 @@ export function renderActiveSessionView(
 
         ${cardParts.bodyHtml}
         ${practiceCheckRow}
+        ${isExam ? '' : `<details style="margin-top:14px" id="practice-notebook">
+          <summary style="cursor:pointer;font-weight:600">Ghi chú của tôi</summary>
+          <textarea class="input-ctrl" id="practice-note" aria-label="Ghi chú câu hỏi" maxlength="3000" rows="4" style="width:100%;margin:8px 0" placeholder="Ghi lại công thức hoặc bước dễ nhầm">${escapeHtml(progress.questionNotes?.[qId]?.text || '')}</textarea>
+          <small id="practice-note-status" role="status">Tự lưu khi rời ô ghi chú</small>
+        </details>`}
 
         <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
           <button type="button" id="btn-prev-q" class="btn btn-outline btn-sm" ${idx === 0 ? 'disabled' : ''}>← Câu trước</button>
@@ -634,6 +645,10 @@ export function renderActiveSessionView(
   root.querySelector('#btn-next-q')?.addEventListener('click', () => actions.jumpToQuestion(idx + 1));
   root.querySelector('#btn-clear-q')?.addEventListener('click', () => actions.clearOption(qId));
   root.querySelector('#btn-flag-q')?.addEventListener('click', () => actions.toggleExamFlag(qId));
+  root.querySelector('#practice-note')?.addEventListener('change', e => {
+    const ok = actions.savePracticeNote(qId, e.target.value);
+    root.querySelector('#practice-note-status').textContent = ok ? 'Đã lưu' : 'Chưa lưu được. Hãy sao chép nội dung trước khi rời trang.';
+  });
   root.querySelector('#btn-star-q')?.addEventListener('click', () => actions.toggleStar(qId));
   root.querySelector('#mobile-submit')?.addEventListener('click', () => actions.confirmSubmitExam());
   root.querySelector('#btn-submit-exam')?.addEventListener('click', () => actions.confirmSubmitExam());
@@ -654,6 +669,10 @@ export function renderExamResultView(
   const qLookup = bundle.resolvedQuestionsById || bundle.allQuestionsById;
   const activeWrongOrBlankIds = wrongOrBlankIds.filter(id => Boolean(qLookup[String(id)]));
   const needsCount = activeWrongOrBlankIds.length;
+  const causeSummary = !isLegacy && examRecord.attemptId && wrongOrBlankIds.length > 0
+    ? summarizeAttemptErrorCauses(examRecord, progress, qLookup)
+    : null;
+  const attemptCausesMap = (examRecord.attemptId && progress?.attemptErrorCauses?.[String(examRecord.attemptId)]) || {};
 
   const filteredDetails = examRecord.details
     .map((d, idx) => ({ ...d, orderIndex: idx }))
@@ -744,10 +763,28 @@ export function renderExamResultView(
               getDiagramSvg: bundle.getDiagramSvg
             });
 
+            const selectedCause = !isLegacy && !item.isCorrect
+              ? (attemptCausesMap[String(item.questionId)]?.cause || null)
+              : null;
+            const causeBarHtml = !isLegacy && !item.isCorrect && examRecord.attemptId
+              ? `<div class="error-cause-bar" role="group" aria-label="Phân loại nguyên nhân sai câu ${item.orderIndex + 1}">
+                  <span style="font-size:12px; font-weight:700; color:var(--text-muted);">Nguyên nhân tự chọn:</span>
+                  ${ERROR_CAUSE_OPTIONS.map(opt => `
+                    <button type="button" class="btn btn-sm ${selectedCause === opt.key ? 'btn-primary' : 'btn-outline'}"
+                      data-tag-cause="${opt.key}" data-tag-qid="${escapeHtml(String(item.questionId))}"
+                      aria-pressed="${selectedCause === opt.key ? 'true' : 'false'}">${escapeHtml(opt.label)}</button>
+                  `).join('')}
+                  <button type="button" class="btn btn-sm btn-outline"
+                    data-tag-cause="" data-tag-qid="${escapeHtml(String(item.questionId))}"
+                    ${!selectedCause ? 'disabled' : ''}>Bỏ phân loại</button>
+                </div>`
+              : '';
+
             return `
               <div class="card card-pad" style="margin-bottom: 14px;">
                 ${rendered.headerHtml}
                 ${rendered.bodyHtml}
+                ${causeBarHtml}
                 <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
                   ${bundle.lessonsByTopic?.[q.topic] ? `<button type="button" class="btn btn-outline btn-sm" data-open-lesson="${escapeHtml(q.topic)}">Xem lý thuyết: ${escapeHtml(q.topic)} →</button>` : ''}
                 </div>
@@ -853,6 +890,25 @@ export function renderExamResultView(
           : ''
       }
 
+      ${
+        causeSummary
+          ? `<div class="error-cause-summary" style="margin-top: 14px;">
+              <div style="font-size: 12.5px; font-weight: 800; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px;">Phân loại nguyên nhân sai / bỏ trống (tự chọn)</div>
+              <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 8px;">
+                Đã phân loại <strong>${causeSummary.taggedCount}/${causeSummary.totalWrongOrBlank}</strong> câu · Chưa phân loại: <strong>${causeSummary.untaggedCount}</strong> câu. Hệ thống không tự phỏng đoán nguyên nhân.
+              </div>
+              ${causeSummary.groups.length > 0
+                ? `<div style="display:flex; flex-wrap:wrap; gap:8px;">
+                    ${causeSummary.groups.map(g => `
+                      <button type="button" class="btn btn-outline btn-sm" data-practice-cause="${g.key}" ${g.activeQuestionIds.length === 0 ? 'disabled' : ''}>
+                        Luyện lại nhóm ${escapeHtml(g.label)} (${g.activeQuestionIds.length})
+                      </button>
+                    `).join('')}
+                  </div>`
+                : `<div style="font-size:12px; color:var(--text-muted);">Chọn nguyên nhân ở từng câu sai/bỏ trống bên dưới để gom nhóm luyện lại.</div>`}
+            </div>`
+          : ''
+      }
       <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
         <div style="display: flex; flex-wrap: wrap; gap: 6px;">${filterButtons}</div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
@@ -892,6 +948,24 @@ export function renderExamResultView(
   root.querySelector('#btn-bank-retry-same-qs')?.addEventListener('click', () => {
     const qIds = examRecord.questionIds || examRecord.details.map(d => d.questionId);
     actions.restartSameBankQuestions(qIds, examRecord.bankConfig, reviewMode, reviewScopeKey);
+  });
+
+  root.querySelectorAll('[data-tag-cause]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cause = btn.dataset.tagCause || null;
+      actions.setExamErrorCause(reviewScopeKey, examRecord.attemptId, btn.dataset.tagQid, cause);
+    });
+  });
+
+  root.querySelectorAll('[data-practice-cause]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const grp = causeSummary?.groups.find(g => g.key === btn.dataset.practiceCause);
+      if (!grp || grp.activeQuestionIds.length === 0) return;
+      actions.startMistakePractice(grp.activeQuestionIds, {
+        scopeKey: reviewScopeKey,
+        title: `Ôn nhóm ${grp.label} (${grp.activeQuestionIds.length} câu)`
+      });
+    });
   });
 
   root.querySelector('#btn-back-practice-hub')?.addEventListener('click', () => {
