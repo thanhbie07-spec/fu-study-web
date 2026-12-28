@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI lời giải · FU Study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fc;color:#162853;font:16px/1.6 system-ui}main{max-width:840px;margin:auto;padding:24px 16px 80px}
+header,article,section{padding:clamp(16px,4vw,32px);border-radius:20px;background:white;border:1px solid #dce4f3;margin:16px 0}
+header{background:#133991;color:white}h1,h2,p{margin:0 0 12px}h2{font-size:19px}small,a,summary{color:#1745ad;font-weight:700}a{text-decoration:none}
+button,select,input,textarea{padding:12px;font:inherit;max-width:100%;border-radius:12px;border:1px solid #ccd8ed;background:white;color:inherit}
+select,textarea,article button{display:block;width:100%;margin:7px 0;text-align:left}
+button,summary{cursor:pointer}button:hover{border-color:#1745ad}button:disabled{opacity:.6}
+button.ok{background:#dcf8ec;color:#075b43}button.bad{background:#ffe6e3;color:#9a2323}
+details{margin-top:18px;padding:14px;background:#eef4ff;border-radius:12px}
+article,output{overflow-wrap:anywhere;white-space:pre-wrap}summary{list-style-position:inside}output{display:block;margin-top:10px}
+</style>
+<main>
+<a href="./" id="home">← FU Study</a>
+<header><strong>FU STUDY　/　ÔN TẬP</strong><h1>AI lời giải</h1>Chọn đáp án để tự kiểm tra hoặc mở lời giải ngay. Nội dung đã lưu sẵn, không cần tài khoản AI.</header>
+<div id="editor"></div>
+<label for="sets">Bộ đề</label><select id="sets"></select>
+<small id="score"></small>
+<div id="list"></div>
+<footer>Lời giải có hỗ trợ từ AI. Hãy đối chiếu với giáo trình khi cần.</footer>
+</main>
+<script type="module">
+const find=id=>document.getElementById(id)
+const data=await fetch('./js/data/ai.json',{cache:'no-cache'}).then(r=>r.json())
+const sets=find('sets')
+data.forEach((d,i)=>sets.add(new Option(d.title+' · '+d.questions.length+' câu',i)))
+function render(){
+ const qs=data[sets.value].questions, picked=new Map()
+ const update=()=>find('score').textContent='Đã làm '+picked.size+'/'+qs.length+'  ·  Đúng '+[...picked.values()].filter(Boolean).length
+ update()
+ find('list').replaceChildren()
+ qs.forEach((q,i)=>{
+ const card=document.createElement('article')
+ const add=(tag,t,parent=card)=>{const e=document.createElement(tag);e.textContent=t;parent.append(e);return e}
+ add('small','CÂU '+(i+1))
+ add('h2',q.question)
+ const buttons=q.options.map((v,j)=>{
+ const b=add('button','ABCD'[j]+'.  '+v)
+ b.onclick=()=>{
+ picked.set(i,j===q.answer);update()
+ buttons.forEach((el,k)=>{el.className=k===q.answer?'ok':k===j?'bad':'';el.setAttribute('aria-pressed',String(k===j))})
+ feedback.textContent=j===q.answer?'Chính xác!':'Chưa đúng. Đáp án là '+'ABCD'[q.answer]+'.'
+ }
+ return b
+ })
+ const feedback=add('output','')
+ const details=add('details','')
+ add('summary','AI lời giải',details)
+ add('strong','Đáp án '+'ABCD'[q.answer]+' · '+q.options[q.answer],details)
+ add('div',q.explanation,details)
+ find('list').append(card)
+ })
+}
+sets.onchange=render
+if(data.length)render()
+if(location.origin==='http://127.0.0.1:18763')await import('./editor.js')
+</script></html>

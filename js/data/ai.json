@@ -1,0 +1,18 @@
+[
+  {
+    "title": "MAD101 · Số cạnh của cây",
+    "questions": [
+      {
+        "question": "Một cây vô hướng có 9 đỉnh thì có bao nhiêu cạnh?",
+        "options": [
+          "8",
+          "9",
+          "10",
+          "11"
+        ],
+        "answer": 0,
+        "explanation": "Chọn một đỉnh bất kỳ làm gốc. Trong cây, mỗi đỉnh khác gốc có đúng một cạnh nối với đỉnh cha. Đếm như vậy, mỗi cạnh được tính đúng một lần.\n\nCó 9 − 1 = 8 đỉnh khác gốc, nên cây có 8 cạnh. Con số 9 là số đỉnh. Nếu thêm cạnh thứ 9, đồ thị đã liên thông sẽ xuất hiện chu trình, nên cả 9, 10 và 11 đều không thể là số cạnh của cây."
+      }
+    ]
+  }
+]

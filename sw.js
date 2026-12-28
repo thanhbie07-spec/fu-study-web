@@ -1,5 +1,5 @@
 /* FU Study V5.6 — Service Worker for Offline Study */
-const CACHE_NAME = 'fu-study-shell-v67';
+const CACHE_NAME = 'fu-study-shell-v68';
 const PRECACHE_URLS = [
   "./",
   "./assets/ocr/pdf.min.mjs",
@@ -15,6 +15,8 @@ const PRECACHE_URLS = [
   "./assets/icons/icon-512.svg",
   "./css/styles.css",
   "./index.html",
+  "./ai.html",
+  "./js/data/ai.json",
   "./js/app.js",
   "./js/components/dijkstraLab.js",
   "./js/components/questionRenderer.js",
@@ -121,7 +123,7 @@ self.addEventListener('fetch', event => {
   if (!shellPaths.has(url.pathname)) return;
   const entry = new URL('./index.html', self.location.href);
   const isEntry = url.pathname === entry.pathname || url.pathname === new URL('./', entry).pathname;
-  if (req.mode === 'navigate' && !isEntry) return;
+  if (req.mode === 'navigate' && !isEntry && !url.pathname.endsWith('/ai.html')) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(isEntry ? entry.href : req, { ignoreSearch: true });
