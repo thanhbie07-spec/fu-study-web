@@ -23,7 +23,7 @@ export function pendingCourses(subjects) {
 }
 
 export function renderSubjectsView(root, { workspace, catalog, activeExam, actions }) {
-  const subjects = catalog.getSubjects();
+  const subjects = catalog.getSubjects().filter(s=>s.id!=='LIBRARY');
   const existingIds = subjects.map(s => s.id);
   const pending = pendingCourses(subjects);
 
@@ -152,12 +152,12 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
     <section class="card card-pad" style="margin-bottom:18px;">
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
         <div>
-          <span class="status-pill pill-blue">Thư viện môn học • FU Study V5.0</span>
-          <h1 style="margin:6px 0 2px; font-size:21px; font-weight:800;">Môn học của tôi (${subjects.length} môn)</h1>
-          <p style="margin:0; font-size:13px; color:var(--text-muted);">Mỗi môn học và học phần (PT1, PT2, PT3, FE) lưu tiến độ, sổ câu sai, flashcard và lịch sử thi hoàn toàn độc lập.</p>
+          <span class="status-pill pill-blue">FU STUDY  /  THƯ VIỆN</span>
+          <h1 style="margin:6px 0 2px; font-size:21px; font-weight:800;">Môn học của tôi</h1>
+          <p style="margin:0; font-size:13px; color:var(--text-muted);">Chọn môn để thêm tài liệu. Tiến độ được lưu riêng cho từng môn.</p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <button type="button" id="btn-open-studio-create" class="btn btn-primary btn-sm">+ Tạo môn mới (Studio)</button>
+          <button type="button" id="btn-open-studio-create" class="btn btn-primary btn-sm">+ Tạo môn mới</button>
           ${
             activeExam
               ? `<button type="button" id="subj-return-exam" class="btn btn-outline btn-sm">Quay lại bài đang thi →</button>`
@@ -169,30 +169,24 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
 
     ${draftsSectionHtml}
     ${pending.length ? `<section class="card card-pad course-waiting" aria-labelledby="pending-title">
-      <h2 id="pending-title">Môn chờ tài liệu</h2>
-      <p>Chọn mã môn để nhập tài liệu. Môn sẽ xuất hiện trong danh sách học sau khi bạn duyệt và lưu câu hỏi.</p>
+      <h2 id="pending-title">Chọn môn học</h2>
+      <p>Thêm ảnh, PDF hoặc văn bản để tạo ngân hàng câu hỏi của bạn.</p>
       <div class="course-slots">
         ${pending.map(code => `<button type="button" data-course-slot="${code}" aria-controls="auto-import-section">
-          <strong>${code}</strong><span>Chờ tài liệu</span><span>Nhập tài liệu →</span>
+          <strong>${code}</strong><span>${({MAS291:'Xác suất và thống kê',NWC204:'Mạng máy tính',PRO192:'Lập trình hướng đối tượng',OSG202:'Hệ điều hành',WED201c:'Thiết kế web'})[code]}</span><span>Chờ tài liệu</span><span>Nhập tài liệu →</span>
         </button>`).join('')}
       </div>
     </section>` : ''}
-    ${existingIds.includes(JAVA_BASICS.subject.id) ? '' : `
-      <section class="card card-pad" style="margin-bottom:18px">
-        <h2 style="margin:0;font-size:18px">Lập trình Java căn bản</h2>
-        <p>Biểu thức, điều kiện, vòng lặp và mảng · 4 bài học · 20 câu tự luyện · 8 flashcard</p>
-        <button type="button" class="btn btn-blue" id="java-preview">Xem trước và thêm môn Java</button>
-        <div id="java-slot"></div>
-      </section>`}
+
 
     <section class="grid-2" style="margin-bottom:18px;">
       ${subjectCardsHtml}
     </section>
 
     <section class="card card-pad">
-      <h2 style="margin:0 0 4px; font-size:18px; font-weight:800;">Nhập nội dung môn học mới (JSON)</h2>
+      <h2 style="margin:0 0 4px; font-size:18px; font-weight:800;">Nhập gói môn học</h2>
       <p style="margin:0 0 12px; font-size:13px; color:var(--text-muted);">
-        Chức năng này dùng để <strong>thêm môn học / bộ câu hỏi mới</strong> vào danh mục (khác với chức năng <em>Khôi phục tiến độ</em> trong mục Cài đặt).
+        Dùng tệp JSON đã có sẵn cấu trúc môn học.
       </p>
 
       <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
@@ -200,7 +194,6 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
           Chọn tệp JSON môn học
           <input id="input-import-subject-json" type="file" accept=".json,application/json" style="display:none;" />
         </label>
-        <button type="button" id="btn-preview-demo-java" class="btn btn-blue btn-sm">Xem trước gói mẫu Java (DEMO-JAVA)</button>
         <a href="./samples/demo-java-package.json" download="demo-java-package.json" class="btn btn-outline btn-sm">Tải tệp mẫu JSON</a>
       </div>
 
@@ -671,7 +664,6 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
           <select id="auto-import-dest" class="input-ctrl" style="width:100%;">
             <option value="new_subject">Tạo môn học mới</option>
             ${customSubs.length > 0 ? `<option value="existing_subject">Thêm vào môn tự nhập có sẵn</option>` : ''}
-            <option value="mad101_custom">Thêm học phần tự soạn vào MAD101</option>
           </select>
           <input id="auto-import-sub-code" type="text" class="input-ctrl" placeholder="Mã môn / học phần (VD: CSI104)" value="${escapeHtml(courseCode.value || 'IMP101')}" />
           <input id="auto-import-sub-name" type="text" class="input-ctrl" placeholder="Tên môn / học phần" value="${escapeHtml(courseCode.value || 'Đề thi tự nhập')}" />

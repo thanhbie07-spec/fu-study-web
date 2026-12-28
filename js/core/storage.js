@@ -427,8 +427,8 @@ export function createStorage(backendOrEnv, options = {}) {
 export function createEmptyWorkspace() {
   return {
     schemaVersion: 3,
-    selectedSubjectId: 'MAD101',
-    selectedModuleId: 'PT3',
+    selectedSubjectId: 'LIBRARY',
+    selectedModuleId: 'START',
     preferences: {
       theme: 'light',
       sidebarCollapsed: false
@@ -437,7 +437,7 @@ export function createEmptyWorkspace() {
     customModulesBySubject: {},
     studioDrafts: {},
     progressByScope: {
-      [makeScopeKey('MAD101', 'PT3')]: createEmptyProgress(DEFAULT_MAD101_BUNDLE)
+      [makeScopeKey('LIBRARY', 'START')]: createEmptyProgress(DEFAULT_MAD101_BUNDLE)
     },
     practiceDraftsByScope: {},
     migration: {
@@ -583,12 +583,7 @@ export function validateWorkspaceBackupPayload(jsonText) {
       }
     }
 
-    const madKey = makeScopeKey('MAD101', 'PT3');
-    if (!normalizedProgressByScope[madKey]) {
-      normalizedProgressByScope[madKey] = createEmptyProgress(DEFAULT_MAD101_BUNDLE);
-    }
-
-    const selBundle = catalog.getModuleBundle(rawWs.selectedSubjectId, rawWs.selectedModuleId) || DEFAULT_MAD101_BUNDLE;
+    const selBundle = catalog.getModuleBundle(rawWs.selectedSubjectId, rawWs.selectedModuleId) || catalog.getSubjects()[0].modules[0];
     const workspace = {
       schemaVersion: 3,
       selectedSubjectId: selBundle.subjectId,
@@ -700,7 +695,7 @@ export function createWorkspaceStorage(backendOrEnv, options = {}) {
           const customModulesBySubject = isPlainObject(parsed.customModulesBySubject) ? parsed.customModulesBySubject : {};
           const studioDrafts = isPlainObject(parsed.studioDrafts) ? parsed.studioDrafts : {};
           const catalog = createCatalog(importedPackages, customModulesBySubject);
-          const sel = catalog.getModuleBundle(parsed.selectedSubjectId, parsed.selectedModuleId) || DEFAULT_MAD101_BUNDLE;
+          const sel = catalog.getModuleBundle(parsed.selectedSubjectId, parsed.selectedModuleId) || catalog.getSubjects()[0].modules[0];
           const legacyDrafts = isPlainObject(parsed.practiceDraftsByScope) ? parsed.practiceDraftsByScope : {};
           let separateDrafts = null;
           const resDrafts = safeGet(practiceDraftsKey);
@@ -732,62 +727,6 @@ export function createWorkspaceStorage(backendOrEnv, options = {}) {
     }
 
     const ws = createEmptyWorkspace();
-    if (!isTestMode) {
-      const resV2 = safeGet(PROGRESS_V2_KEY);
-      const resV1 = !resV2.ok || !resV2.value ? safeGet(PROGRESS_KEY) : { ok: true, value: null };
-      const rawStr = resV2.ok && resV2.value ? resV2.value : resV1.ok && resV1.value ? resV1.value : null;
-
-      if (rawStr) {
-        try {
-          const parsedV2 = JSON.parse(rawStr);
-          if (isPlainObject(parsedV2) && (parsedV2.schemaVersion === 1 || parsedV2.schemaVersion === 2)) {
-            const migratedMad = migrateProgressToV2(parsedV2, DEFAULT_MAD101_BUNDLE);
-            const madKey = makeScopeKey('MAD101', 'PT3');
-            ws.progressByScope[madKey] = migratedMad;
-            if (isPlainObject(migratedMad.preferences)) {
-              ws.preferences = { ...ws.preferences, ...migratedMad.preferences };
-            }
-
-            // Migrate active session non-destructively if not already submitted
-            const resDraft = safeGet(SESSION_KEY);
-            if (resDraft.ok && resDraft.value) {
-              try {
-                const parsedDraft = JSON.parse(resDraft.value);
-                const check = validateActiveSession(
-                  parsedDraft,
-                  DEFAULT_MAD101_BUNDLE.resolvedQuestionsById || DEFAULT_MAD101_BUNDLE.allQuestionsById,
-                  DEFAULT_MAD101_BUNDLE
-                );
-                if (check.valid) {
-                  const alreadySubmitted = migratedMad.examHistory.some(h => h.attemptId === parsedDraft.attemptId);
-                  if (!alreadySubmitted) {
-                    const tagged = {
-                      ...parsedDraft,
-                      subjectId: 'MAD101',
-                      moduleId: 'PT3',
-                      scopeKey: madKey
-                    };
-                    if (tagged.kind === 'exam') {
-                      safeSet(activeExamKey, JSON.stringify(tagged));
-                    } else if (tagged.kind === 'practice') {
-                      ws.practiceDraftsByScope[madKey] = tagged;
-                    }
-                  }
-                }
-              } catch {
-                // Ignore corrupt legacy draft without blocking progress migration
-              }
-            }
-
-            ws.migration = { fromV2Done: true, migratedAt: Date.now() };
-            safeSet(stateKey, JSON.stringify(ws));
-          }
-        } catch {
-          // Ignore corrupt legacy progress
-        }
-      }
-    }
-
     memoryWorkspace = ws;
     return memoryWorkspace;
   }

@@ -1978,3 +1978,14 @@ select:focus-visible {
 .topic-cell:has(.pill-red) { border-left:4px solid var(--danger,#b42318); }
 .topic-cell:has(.pill-green) { border-left:4px solid #16805a; }
 .topic-cell:has(.pill-amber) { border-left:4px solid #d49020; }
+
+.empty-library :is(#sidebar-subject-select,#mobile-subject-select,[data-nav="subjects"]){display:none!important}
+.course-slots button{border-top:4px solid var(--accent,#2875cc);padding:18px 14px}
+.course-slots button:nth-child(2){--accent:#08998a}
+.course-slots button:nth-child(3){--accent:#8564df}
+.course-slots button:nth-child(4){--accent:#d98225}
+.course-slots button:nth-child(5){--accent:#ca5482}
+.course-slots button strong{font-size:20px;letter-spacing:-.5px}
+.course-slots button span:first-of-type{min-height:3em}
+.course-slots button span:last-child{margin-top:auto}
+@media(max-width:560px){.course-slots{grid-template-columns:repeat(2,minmax(0,1fr))}.course-slots button{padding:12px 9px}.course-slots button strong{font-size:17px}.course-slots button:last-child:nth-child(odd){grid-column:1/-1}}

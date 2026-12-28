@@ -1,42 +1,3 @@
-import { CURATION_REPORT } from '../data/curationReport.js';
-import { getDiagramSvg as getMadDiagramSvg } from '../data/diagrams.js';
-import { EXAM_CONFIGS as MAD_EXAM_CONFIGS, TEST_EXAM_CONFIG as MAD_TEST_EXAM_CONFIG } from '../data/examConfigs.js';
-import { FLASHCARDS as MAD_FLASHCARDS } from '../data/flashcards.js';
-import { LESSONS as MAD_LESSONS } from '../data/lessons.js';
-import {
-  ALL_QUESTIONS as MAD_ALL_QUESTIONS,
-  BANK_ID as MAD_BANK_ID,
-  BANK_VERSION as MAD_BANK_VERSION,
-  QUESTION_BANK as MAD_CORE_QUESTIONS,
-  TOPICS as MAD_TOPICS
-} from '../data/questions.js';
-import { PT3_EXAM_SETS, PT3_NEW_QUESTIONS } from '../data/pt3PracticeExams.js';
-import { getFeDiagramSvg } from '../data/fe/diagramsFe.js';
-import { FE_REASONING } from '../data/fe/feReasoning.js';
-import { FE_LESSONS, FE_CARDS } from '../data/fe/feLessons.js';
-import { buildFeDrills } from '../data/fe/feDrills.js';
-import {
-  FE_CHAPTERS,
-  FE_EXAM_CONFIGS,
-  FE_EXAM_SETS,
-  FE_QUESTIONS,
-  FE_TEST_EXAM_CONFIG,
-  FE_TOPICS
-} from '../data/fe/feExams.js';
-import { buildUnifiedMad101Banks, CH10_TOPIC_UNIFY_MAP } from './questionBank.js';
-
-import { NOTEBOOK } from '../data/fe/notebook.js';
-import { FE_APPLIED_V55 } from '../data/fe/feAppliedV55.js';
-import { ratePT3 } from './gradedBank.js';
-const fePool = [...FE_QUESTIONS, ...buildFeDrills(FE_QUESTIONS), ...FE_REASONING, ...NOTEBOOK, ...FE_APPLIED_V55];
-const madDiagramFn = (id, suffix = '0') => getFeDiagramSvg(id, suffix) || getMadDiagramSvg(id, suffix);
-const unifiedBanks = buildUnifiedMad101Banks({
-  pt3OldQuestions: MAD_ALL_QUESTIONS.map(ratePT3),
-  pt3NewQuestions: PT3_NEW_QUESTIONS.map(ratePT3),
-  feQuestions: fePool,
-  getDiagramSvg: madDiagramFn
-});
-
 export function makeScopeKey(subjectId, moduleId) {
   return `${subjectId}::${moduleId}`;
 }
@@ -139,158 +100,9 @@ export function normalizeModuleBundle(subjectMeta, rawMod, { trustedHtml = false
   };
 }
 
-export function buildMad101Subject() {
-  const subjectMeta = {
-    id: 'MAD101',
-    code: 'MAD101',
-    name: 'Discrete Mathematics',
-    version: '2.5.1',
-    description: 'Ngân hàng 79 câu hỏi (45 câu lõi FUFLEX + 34 câu mở rộng) + bộ đề ôn tập PT3 và 60 flashcard theo giáo trình Rosen 7th Ed.',
-    isDemo: false
-  };
-
-  const pt3Bundle = normalizeModuleBundle(
-    subjectMeta,
-    {
-      id: 'PT3',
-      code: 'PT3',
-      name: 'Progress Test 3: Graphs & Trees',
-      bankId: MAD_BANK_ID,
-      bankVersion: MAD_BANK_VERSION,
-      chapters: [
-        { id: 10, title: 'Chương 10: Graphs (Đồ thị)' },
-        { id: 11, title: 'Chương 11: Trees (Cây)' }
-      ],
-      topics: MAD_TOPICS,
-      lessons: MAD_LESSONS,
-      coreQuestions: MAD_CORE_QUESTIONS,
-      allQuestions: MAD_ALL_QUESTIONS,
-      pt3Questions: PT3_NEW_QUESTIONS,
-      flashcards: MAD_FLASHCARDS,
-      examConfigs: MAD_EXAM_CONFIGS,
-      testExamConfig: MAD_TEST_EXAM_CONFIG,
-      hasAlgorithmLab: true,
-      hasLegacyFuflexHistory: true,
-      curationReport: CURATION_REPORT,
-      pt3ExamSets: PT3_EXAM_SETS,
-      getDiagramSvg: getMadDiagramSvg
-    },
-    { trustedHtml: true, isBuiltin: true }
-  );
-
-  pt3Bundle.bankQuestions = unifiedBanks.pt3.bank;
-  pt3Bundle.bankQuestionsById = unifiedBanks.pt3.byId;
-  pt3Bundle.bankReport = unifiedBanks.pt3.report;
-  pt3Bundle.excludedSlots = unifiedBanks.excludedSlots.filter(s => s.scope === 'PT3');
-
-  const feBundle = normalizeModuleBundle(
-    subjectMeta,
-    {
-      id: 'FE',
-      code: 'FE',
-      name: 'Ôn thi Final Exam (FE)',
-      bankId: 'mad101-fe',
-      bankVersion: 1,
-      chapters: FE_CHAPTERS,
-      topics: FE_TOPICS,
-      lessons: FE_LESSONS,
-      coreQuestions: FE_QUESTIONS.filter((q) => q.origin === 'official'),
-      allQuestions: fePool,
-      pt3Questions: [],
-      bankQuestions: unifiedBanks.fe.bank,
-      bankQuestionsById: unifiedBanks.fe.byId,
-      bankReport: unifiedBanks.fe.report,
-      excludedSlots: unifiedBanks.excludedSlots.filter(s => s.scope === 'FE'),
-      flashcards: FE_CARDS,
-      examConfigs: FE_EXAM_CONFIGS,
-      testExamConfig: FE_TEST_EXAM_CONFIG,
-      hasAlgorithmLab: false,
-      hasLegacyFuflexHistory: false,
-      curationReport: null,
-      pt3ExamSets: FE_EXAM_SETS,
-      getDiagramSvg: madDiagramFn
-    },
-    { trustedHtml: true, isBuiltin: true }
-  );
-
-  return {
-    ...subjectMeta,
-    isBuiltin: true,
-    modules: [pt3Bundle, feBundle]
-  };
-}
-
-function buildMad101AllBundle(mad101Subject) {
-  const pt3Bundle = mad101Subject.modules[0];
-  const feBundle = mad101Subject.modules[1];
-  const allQuestions = unifiedBanks.all.bank;
-  const topicMap = new Map();
-  for (const t of [...(feBundle.topics || []), ...(pt3Bundle.topics || [])]) {
-    const unifiedName = CH10_TOPIC_UNIFY_MAP[t.topic] || t.topic;
-    if (!topicMap.has(unifiedName)) {
-      topicMap.set(unifiedName, { ...t, topic: unifiedName });
-    }
-  }
-  for (const q of allQuestions) {
-    if (q.topic && !topicMap.has(q.topic)) {
-      topicMap.set(q.topic, { chapter: q.chapter || 1, code: q.topic, topic: q.topic, shortTitle: q.topic });
-    }
-  }
-  const unifiedTopics = [...topicMap.values()].sort((a, b) => {
-    if ((a.chapter || 0) !== (b.chapter || 0)) return (a.chapter || 0) - (b.chapter || 0);
-    return String(a.topic).localeCompare(String(b.topic));
-  });
-
-  const allBundle = normalizeModuleBundle(
-    {
-      id: mad101Subject.id,
-      code: mad101Subject.code,
-      name: mad101Subject.name,
-      version: mad101Subject.version,
-      description: 'Ngân hàng tổng hợp toàn bộ câu hỏi MAD101 (PT3 + FE).'
-    },
-    {
-      id: 'ALL',
-      code: 'Toàn bộ MAD101',
-      name: 'Ngân hàng tổng hợp PT3 + FE',
-      bankId: 'mad101-all',
-      bankVersion: 1,
-      chapters: FE_CHAPTERS,
-      topics: unifiedTopics,
-      lessons: [...FE_LESSONS, ...MAD_LESSONS.filter(l=>/^10\.[78] /.test(l.topic))],
-      coreQuestions: allQuestions,
-      allQuestions,
-      pt3Questions: [],
-      bankQuestions: allQuestions,
-      bankQuestionsById: unifiedBanks.all.byId,
-      bankReport: unifiedBanks.all.report,
-      excludedSlots: unifiedBanks.excludedSlots,
-      flashcards: MAD_FLASHCARDS,
-      examConfigs: [],
-      hasAlgorithmLab: true,
-      hasLegacyFuflexHistory: false,
-      curationReport: null,
-      pt3ExamSets: [],
-      getDiagramSvg: madDiagramFn
-    },
-    { trustedHtml: true, isBuiltin: true }
-  );
-
-  // Map unified Ch.10 topic names to existing lessons
-  for (const [oldTopic, newTopic] of Object.entries(CH10_TOPIC_UNIFY_MAP)) {
-    if (allBundle.lessonsByTopic[oldTopic] && !allBundle.lessonsByTopic[newTopic]) {
-      allBundle.lessonsByTopic[newTopic] = allBundle.lessonsByTopic[oldTopic];
-    }
-  }
-  allBundle.resolvedQuestionsById = unifiedBanks.all.byId;
-  allBundle.allQuestionsById = unifiedBanks.all.byId;
-  return allBundle;
-}
-
-export const DEFAULT_MAD101_SUBJECT = buildMad101Subject();
-export const DEFAULT_MAD101_BUNDLE = DEFAULT_MAD101_SUBJECT.modules[0];
-export const MAD101_ALL_BUNDLE = buildMad101AllBundle(DEFAULT_MAD101_SUBJECT);
-
+export const DEFAULT_MAD101_SUBJECT = {id:'LIBRARY',code:'FU Study',name:'Thư viện',isBuiltin:true};
+export const DEFAULT_MAD101_BUNDLE = normalizeModuleBundle(DEFAULT_MAD101_SUBJECT,{id:'START',code:'Thư viện',name:'Thư viện',topics:[],questions:[],lessons:[],flashcards:[],examConfigs:[]},{isBuiltin:true});
+DEFAULT_MAD101_SUBJECT.modules=[DEFAULT_MAD101_BUNDLE];
 export function getDefaultExamConfig(bundle) {
   if (!bundle || !Array.isArray(bundle.examConfigs) || bundle.examConfigs.length === 0) {
     return null;
@@ -696,24 +508,8 @@ export function validateSubjectPackage(jsonTextOrObj, existingSubjectIds = [], o
 }
 
 export function createCatalog(importedPackages = [], customModulesBySubject = {}) {
-  const madCustomRaw = Array.isArray(customModulesBySubject?.MAD101) ? customModulesBySubject.MAD101 : [];
-  const madCustomModules = [];
-  const seenMadModIds = new Set(['PT3', 'FE']);
-  for (const rawMod of madCustomRaw) {
-    if (!isPlainObject(rawMod) || !String(rawMod.id || '').trim() || seenMadModIds.has(rawMod.id)) continue;
-    seenMadModIds.add(rawMod.id);
-    madCustomModules.push(
-      normalizeModuleBundle(DEFAULT_MAD101_SUBJECT, { ...rawMod, isUserAuthored: true }, { trustedHtml: false, isBuiltin: false })
-    );
-  }
-
-  const madSubject = {
-    ...DEFAULT_MAD101_SUBJECT,
-    modules: [...DEFAULT_MAD101_SUBJECT.modules, ...madCustomModules]
-  };
-
-  const subjects = [madSubject];
-  const seenSubjectIds = new Set([DEFAULT_MAD101_SUBJECT.id]);
+  const subjects=[];
+  const seenSubjectIds=new Set(['MAD101','LIBRARY']);
 
   for (const pkg of importedPackages || []) {
     if (!isPlainObject(pkg) || !isPlainObject(pkg.subject) || !String(pkg.subject.id || '').trim()) continue;
@@ -743,6 +539,7 @@ export function createCatalog(importedPackages = [], customModulesBySubject = {}
     });
   }
 
+  if (!subjects.length) subjects.push(DEFAULT_MAD101_SUBJECT);
   const subjectsById = Object.fromEntries(subjects.map(s => [s.id, s]));
   const bundlesByScopeKey = {};
   for (const s of subjects) {
@@ -750,14 +547,7 @@ export function createCatalog(importedPackages = [], customModulesBySubject = {}
       bundlesByScopeKey[m.scopeKey] = m;
     }
   }
-  bundlesByScopeKey[MAD101_ALL_BUNDLE.scopeKey] = MAD101_ALL_BUNDLE;
-
-  function getMad101BankBundle(scope = 'PT3') {
-    if (scope === 'ALL') return MAD101_ALL_BUNDLE;
-    if (scope === 'FE') return getModuleBundle('MAD101', 'FE');
-    return getModuleBundle('MAD101', 'PT3');
-  }
-
+  function getMad101BankBundle(){return null;}
   function getSubjects() {
     return subjects;
   }
@@ -786,8 +576,7 @@ export function createCatalog(importedPackages = [], customModulesBySubject = {}
 
   function getDefaultSelection() {
     return {
-      subjectId: DEFAULT_MAD101_SUBJECT.id,
-      moduleId: DEFAULT_MAD101_BUNDLE.moduleId
+      subjectId: subjects[0].id, moduleId: subjects[0].modules[0].moduleId
     };
   }
 

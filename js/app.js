@@ -164,6 +164,15 @@ function updateHeaderUI(state, bundle) {
     appFooter.textContent = `FU Study — ${bundle.subjectCode} · ${bundle.moduleCode} (${bankCount} câu hỏi). Dữ liệu lưu cục bộ trên trình duyệt.`;
   }
 
+  const emptyLibrary = bundle.subjectId === 'LIBRARY';
+  document.body.classList.toggle('empty-library',emptyLibrary);
+  if(emptyLibrary){
+    document.title='FU Study — Thư viện môn học';
+    if(brandSub) brandSub.textContent='Thư viện';
+    if(mobSub) mobSub.textContent='FU Study';
+    if(sideFooter) sideFooter.textContent='Thư viện cá nhân';
+    if(appFooter) appFooter.textContent='FU Study · Dữ liệu học tập được lưu trên trình duyệt này.';
+  }
   const themeBtn = document.getElementById('btn-theme-toggle');
   if (themeBtn) {
     themeBtn.textContent = theme === 'dark' ? '☀ Giao diện sáng' : '☾ Giao diện tối';
@@ -205,6 +214,8 @@ function updateHeaderUI(state, bundle) {
   };
   document.querySelectorAll('[data-nav]').forEach(btn => {
     const target = btn.dataset.nav;
+    if(bundle.subjectId==='LIBRARY' && !['home','subjects','settings'].includes(target)){btn.classList.add('is-hidden');return;}
+    btn.classList.remove('is-hidden');
     const isActive = target === state.tab;
     btn.classList.toggle('active', isActive);
     if (target in navRules) {
@@ -406,7 +417,7 @@ function render(state) {
     return;
   }
 
-  if (state.tab === 'subjects') {
+  if (state.tab === 'subjects' || (bundle.subjectId==='LIBRARY' && state.tab!=='settings')) {
     renderSubjectsView(root, {
       workspace: state.workspace,
       catalog: state.catalog,
@@ -415,7 +426,7 @@ function render(state) {
     });
   } else if (state.tab === 'home') {
     renderHomeView(root, {
-      searchBundles: [...state.catalog.getSubjects().flatMap(s => s.modules), state.catalog.getMad101BankBundle('ALL')],
+      searchBundles: [...state.catalog.getSubjects().flatMap(s => s.modules)],
       progress: state.progress,
       activeSession: state.activeSession,
       expiredNotice: state.expiredNotice,
