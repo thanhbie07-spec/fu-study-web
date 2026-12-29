@@ -16,3 +16,6 @@ Chạy Tao-de.cmd trong thư mục Studio. Trình tạo đề dùng cổng 18763
 2. Bật dịch nếu cần. Khi chọn tệp, hệ thống tự đọc và tạo đề. Với ảnh hoặc PDF scan, kiểm tra ký hiệu và mã nguồn sau OCR. Tài liệu dài được lấy mẫu. Đề gốc giống hệt đã giải có thể dùng lại kết quả lưu trên máy.
 3. Kiểm tra từng câu. Khi có lỗi, sửa nguồn và tiếp tục. Bấm kiểm tra bằng GPT để đọc nhận xét. AI có thể sai, cần đối chiếu với tài liệu. Nút Lưu & làm thử mở đề trong thư viện cục bộ.
 4. Đề đã hoàn tất lưu ở Studio/library theo mã môn. Thư mục cache và các tệp JSON trong Studio chứa dữ liệu riêng. Không chia sẻ chúng. Chỉ bấm Đăng khi được phép công khai câu hỏi, lựa chọn, bản dịch và lời giải. Nút này chỉ hoạt động với bản Git chính của chủ dự án và quyền đẩy lên main.
+## Tự đăng theo môn
+
+Trong Studio, chọn mã môn và kiểm tra tùy chọn tự đăng trước khi chọn tệp. Mặc định bật cho đề mới. Chỉ nội dung bộ đề hoàn chỉnh được gửi lên nhánh main. Môn chưa có sẽ tự xuất hiện ở mục Đề thi theo môn khi GitHub Pages cập nhật. Tắt tự đăng nếu cần rà soát bằng GPT trước. Kiểm tra cấu trúc và số câu không chứng minh được đáp án đúng. Đề thiếu câu không tự đăng. Nếu mất mạng, xem thông báo rồi bấm Đăng lên FU Study để thử lại.

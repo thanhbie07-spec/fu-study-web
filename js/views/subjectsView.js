@@ -22,6 +22,76 @@ export function pendingCourses(subjects) {
   return RESERVED_COURSES.filter(code => !used.has(code.toUpperCase()));
 }
 
+async function showPublishedExams(root) {
+  const library = root.querySelector('#published-exams');
+  const grid = library.querySelector('.exam-subjects');
+  const status = library.querySelector('[role="status"]');
+  try {
+    const response = await fetch(new URL('../data/ai.json', import.meta.url), {cache:'no-cache'});
+    if (!response.ok) throw new Error('Không tải được dữ liệu');
+    const sets = await response.json();
+    if (!library.isConnected) return;
+    const groups = new Map();
+    for (const set of sets) {
+      if (!set.questions?.length) continue;
+      const code = String(set.subject || set.title.match(/^[A-Z]{2,}\d{2,}/)?.[0] || 'Khác').trim().toUpperCase();
+      if (!groups.has(code)) groups.set(code, []);
+      groups.get(code).push(set);
+    }
+    if (!groups.size) { library.hidden = true; return; }
+    const slots = [...root.querySelectorAll('[data-course-slot]')];
+    for (const [code, exams] of groups) {
+      const card = document.createElement('article');
+      card.className = 'published-course';
+      card.dataset.examSubject = code;
+      const head = document.createElement('h3');
+      head.textContent = code;
+      const count = document.createElement('span');
+      count.className = 'status-pill pill-blue';
+      count.textContent = exams.length+' bộ đề';
+      head.append(count);
+      card.append(head);
+      for (const exam of exams) {
+        const link = document.createElement('a');
+        const query = exam.id ? {quiz:exam.id} : {course:code,title:exam.title};
+        link.href = './ai.html?' + new URLSearchParams(query);
+        const label = document.createElement('strong');
+        label.textContent = exam.title;
+        const action = document.createElement('span');
+        action.textContent = exam.questions.length + ' câu · Làm bài →';
+        link.append(label, action);
+        card.append(link);
+      }
+      const create=document.createElement('a');
+      create.href='http://127.0.0.1:18763/ai.html?subject='+encodeURIComponent(code);
+      create.textContent='+ Tạo đề AI cho '+code;
+      create.target='_blank';
+      create.rel='noopener noreferrer';
+      card.append(create);
+      const slot = slots.find(b=>b.dataset.courseSlot.toUpperCase()===code);
+      if (slot) {
+        slot.className = 'btn btn-outline btn-sm';
+        slot.textContent = '+ Nhập thêm tài liệu cho '+code;
+        card.append(slot);
+      }
+      grid.append(card);
+    }
+    const pending = root.querySelector('.course-slots');
+    if (pending) {
+      pending.closest('section').hidden = !pending.children.length;
+      root.querySelector('#pending-title').textContent = 'Thêm tài liệu cho môn khác';
+    }
+    status.hidden = true;
+  } catch {
+    status.textContent = 'Chưa tải được danh sách đề. ';
+    const retry = document.createElement('button');
+    retry.className = 'btn btn-outline btn-sm';
+    retry.textContent = 'Thử lại';
+    retry.onclick = () => {grid.replaceChildren();status.textContent='Đang tải…';showPublishedExams(root);};
+    status.append(retry);
+  }
+}
+
 export function renderSubjectsView(root, { workspace, catalog, activeExam, actions }) {
   const subjects = catalog.getSubjects().filter(s=>s.id!=='LIBRARY');
   const existingIds = subjects.map(s => s.id);
@@ -76,6 +146,7 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
                 ${hasDraft ? '<span class="status-pill pill-amber">Có bản nháp</span>' : ''}
                 ${sub.needsFix ? `<span class="status-pill pill-red">Cần sửa dữ liệu (${sub.validationIssues?.length || 1} lỗi)</span>` : ''}
               </div>
+              <a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="http://127.0.0.1:18763/ai.html?subject=${encodeURIComponent(sub.code)}">+ Tạo đề AI</a>
               <h2 style="margin:4px 0 2px; font-size:18px; font-weight:800;">${escapeHtml(sub.name)}</h2>
               <div style="font-size:12.5px; color:var(--text-muted);">${escapeHtml(activeMod.moduleName)}</div>
             </div>
@@ -154,7 +225,7 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
         <div>
           <span class="status-pill pill-blue">FU STUDY  /  THƯ VIỆN</span>
           <h1 style="margin:6px 0 2px; font-size:21px; font-weight:800;">Môn học của tôi</h1>
-          <p style="margin:0; font-size:13px; color:var(--text-muted);">Chọn môn để thêm tài liệu. Tiến độ được lưu riêng cho từng môn.</p>
+          <p style="margin:0; font-size:13px; color:var(--text-muted);">Chọn bộ đề để làm bài, đặt thời gian và xem lời giải sau khi nộp.</p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
           <button type="button" id="btn-open-studio-create" class="btn btn-primary btn-sm">+ Tạo môn mới</button>
@@ -167,6 +238,11 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
       </div>
     </section>
 
+    <section id="published-exams" class="card card-pad course-waiting" aria-labelledby="exam-library-title">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><h2 id="exam-library-title">Đề thi theo môn</h2><a class="btn btn-primary btn-sm" href="http://127.0.0.1:18763/ai.html" target="_blank" rel="noopener noreferrer">+ Tạo đề AI theo môn</a></div>
+      <p role="status">Đang tải đề thi…</p>
+      <div class="exam-subjects"></div>
+    </section>
     ${draftsSectionHtml}
     ${pending.length ? `<section class="card card-pad course-waiting" aria-labelledby="pending-title">
       <h2 id="pending-title">Chọn môn học</h2>
@@ -210,6 +286,7 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
 
     <section class="card card-pad" style="margin-top:18px;" id="auto-import-section">
       <span class="status-pill pill-blue">Nhập đề tự động</span>
+      <a id="create-ai-course" href="http://127.0.0.1:18763/ai.html" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Tạo đề AI và đăng theo môn ↗</a>
       <div id="course-target" hidden>
         <label for="course-code">Môn nhận tài liệu</label>
         <select id="course-code" class="input-ctrl">
@@ -541,6 +618,9 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
   target.hidden = !pending.length;
   function useCourse() {
     const code = courseCode.value;
+    const studio = root.querySelector('#create-ai-course');
+    studio.href = 'http://127.0.0.1:18763/ai.html?subject='+encodeURIComponent(code);
+    studio.textContent = code ? 'Tạo đề AI cho '+code+' ↗' : 'Tạo đề AI và đăng theo môn ↗';
     const dest = root.querySelector('#auto-import-dest');
     if (dest) {
       dest.value = 'new_subject';
@@ -559,6 +639,7 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
     root.querySelector('#auto-import-section').scrollIntoView({block:'start'});
   }));
 
+  showPublishedExams(root);
   let selectedAutoFiles = [];
   let stagedItems = [];
   let stageFilter = 'all';

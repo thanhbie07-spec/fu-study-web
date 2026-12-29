@@ -1989,3 +1989,12 @@ select:focus-visible {
 .course-slots button span:first-of-type{min-height:3em}
 .course-slots button span:last-child{margin-top:auto}
 @media(max-width:560px){.course-slots{grid-template-columns:repeat(2,minmax(0,1fr))}.course-slots button{padding:12px 9px}.course-slots button strong{font-size:17px}.course-slots button:last-child:nth-child(odd){grid-column:1/-1}}
+
+.exam-subjects { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr)); gap:16px; margin-top:14px }
+.published-course { border:1px solid var(--border); border-top:4px solid var(--fpt-blue); border-radius:14px; padding:14px; min-width:0; background:var(--surface-alt) }
+.published-course h3 { display:flex; align-items:center; gap:12px; margin:0 0 6px; font-size:20px }
+.published-course a { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px 12px; padding:14px 2px; border-bottom:1px solid var(--border); color:inherit; text-decoration:none; font-size:14px; overflow-wrap:anywhere }
+.published-course a span { color:var(--fpt-blue); font-weight:700; font-size:13px }
+[data-theme="dark"] .published-course a span { color:#97c2ff }
+.published-course a:is(:hover,:focus-visible) strong { text-decoration:underline }
+.published-course button { margin-top:12px }

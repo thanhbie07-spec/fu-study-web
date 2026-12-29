@@ -86,10 +86,48 @@ async function cachedSolve(text){
 }
 
 if(job){job.id ||= randomUUID();job.subject ||= subjectName(job.sources[0].match(/^[A-Z]{2,}\d{2,}/)?.[0]);if(job.items.every(Boolean)&&existsSync(draft)){const d=JSON.parse(read(draft));if(!d.id){d.id=job.id;d.subject=job.subject;archive(d);save(draft,d)}}}
+function publishQuiz(d){
+ if(git('branch','--show-current')!=='main'||git('remote','get-url','origin')!=='https://github.com/thanhbie07-spec/fu-study-web.git')throw Error('Kiểm tra lại kho Git.')
+ if(git('status','--porcelain'))throw Error('Kho Git đang có thay đổi chưa lưu. Đề vẫn còn trong thư viện máy.')
+ const subject=subjectName(d.subject)
+ const questions=d.questions.map(q=>{
+  validate(q)
+  const {question,options,answer,answers,explanation,vi}=q
+  return {question,options,answer,answers,explanation,vi:vi?{question:vi.question,options:vi.options}:undefined}
+ })
+ const item={id:d.id,subject,title:d.title,questions}
+ git('fetch','origin','main')
+ if(git('rev-list','--count','HEAD..origin/main')!=='0')git('merge','--ff-only','origin/main')
+ const ahead=Number(git('rev-list','--count','origin/main..HEAD'))
+ if(ahead&&(ahead!==1||git('diff','--name-only','origin/main','HEAD')!==path||git('log','-1','--format=%s')!=='Publish FU Study quiz '+d.id))throw Error('Có commit khác chưa đẩy. Kiểm tra Git rồi bấm đăng lại.')
+ const sets=JSON.parse(read(db))
+ const old=sets.find(s=>s.id===item.id)
+ if(old&&old.subject!==item.subject)throw Error('Mã môn không trùng với đề đã đăng.')
+ if(!old||JSON.stringify(old)!==JSON.stringify(item)){
+  if(ahead)throw Error('Cần đẩy phiên bản đang chờ trước khi đăng bản sửa.')
+  if(old)sets[sets.indexOf(old)]=item
+  else sets.unshift(item)
+  const before=read(db)
+  save(db,sets)
+  try{git('commit','-m','Publish FU Study quiz '+d.id,'--',path)}
+  catch(e){write(db,before);throw e}
+ }
+ if(git('rev-parse','HEAD')!==git('rev-parse','origin/main'))git('push','origin','HEAD:main')
+}
+function publishAndReport(d){
+ try{
+  publishQuiz(d)
+  if(job?.id===d.id)job.publishMessage='Đã đẩy đề lên web chính · '+d.subject+'. GitHub Pages đang cập nhật.'
+ }catch(e){
+  if(job?.id===d.id)job.publishMessage='Đã lưu trên máy. Chưa đăng được, hãy bấm Đăng lên FU Study để thử lại. '+e.message.slice(0,240)
+  throw e
+ }finally{if(job?.id===d.id)save(checkpoint,job)}
+}
+
 let running=false,paused=false
 function info(){
  if(!job)return null
- return {subject:job.subject,model:pickModel(job.model),running,done:job.items.filter(Boolean).length,total:job.sources.length,current:job.current,errors:job.errors,paused,title:job.title,translate:job.translate}
+ return {autoPublish:!!job.autoPublish,publishMessage:job.publishMessage,subject:job.subject,model:pickModel(job.model),running,done:job.items.filter(Boolean).length,total:job.sources.length,current:job.current,errors:job.errors,paused,title:job.title,translate:job.translate}
 }
 async function processJob(){
  running=true;paused=false;job.errors=[]
@@ -106,7 +144,16 @@ async function processJob(){
  if(job.items[i])snapshot()
  }
  }catch(e){job.errors.push({index:job.current-1,message:e.message})}
- finally{running=false}
+ finally{
+  try{
+   if(job.autoPublish&&!job.errors.length&&job.items.every(Boolean)){
+    const ready=JSON.parse(read(draft))
+    if(ready.id!==job.id||ready.questions.length!==job.sources.length)throw Error('Bản nháp không trùng tiến độ.')
+    publishAndReport(ready)
+   }
+  }catch(e){if(!job.publishMessage)job.publishMessage='Chưa thể đăng. '+e.message.slice(0,200)}
+  finally{running=false}
+ }
 }
 function begin(d){
  const n=d.n
@@ -122,7 +169,7 @@ function begin(d){
  })
  if(existsSync(draft))save(join(here,'previous-draft.json'),JSON.parse(read(draft)))
  results={};save(auditFile,results)
- job={id:randomUUID(),subject,mode:d.mode,model:pickModel(d.model),title:d.title,sources,exact,translate:!!d.translate,items:Array(n).fill(null),errors:[]}
+ job={autoPublish:d.autoPublish===true,id:randomUUID(),subject,mode:d.mode,model:pickModel(d.model),title:d.title,sources,exact,translate:!!d.translate,items:Array(n).fill(null),errors:[]}
  save(checkpoint,job)
  processJob()
 }
@@ -159,7 +206,7 @@ http.createServer(async(req,res)=>{
  if(url==='/pause'){paused=true;return send(info())}
  if(running)throw Error('Đang tạo đề. Hãy tạm dừng trước khi sửa.')
  if(url==='/partial'&&job&&job.items.some(Boolean)){
- save(join(here,'incomplete.json'),job)
+ save(join(here,'incomplete.json'),job);job.autoPublish=false
  job.items=job.items.filter(Boolean);job.sources=job.items.map(q=>q.question);job.errors=[]
  save(checkpoint,job)
  snapshot()
@@ -177,19 +224,7 @@ http.createServer(async(req,res)=>{
  d.questions.forEach(validate)
  const only=d.only;delete d.only;archive(d);save(draft,d)
  if(url==='/check'){audit(d.questions,only);return send({ok:true})}
- if(url==='/publish'){
- if(git('branch','--show-current')!=='main'||git('remote','get-url','origin')!=='https://github.com/thanhbie07-spec/fu-study-web.git')throw Error('Kiểm tra lại kho Git.')
- if(git('status','--porcelain'))throw Error('Kho Git đang có thay đổi chưa lưu.')
- const sets=JSON.parse(read(db))
- const old=sets.find(s=>s.id===d.id||(s.title===d.title&&s.subject===d.subject))
- if(old&&JSON.stringify(old)!==JSON.stringify(d))throw Error('Tên đề đã có. Hãy đặt tên khác.')
- if(!old){
- if(git('rev-parse','HEAD')!==git('ls-remote','origin','refs/heads/main').split(/\s/)[0])throw Error('Cần đồng bộ Git trước khi đăng.')
- save(db,[d,...sets])
- git('commit','-m','Add reviewed FU Study quiz','--',path)
- }else if(git('diff','--name-only','origin/main','HEAD')!==path||git('rev-list','--count','origin/main..HEAD')!=='1')throw Error('Đề đã có. Kiểm tra GitHub trước khi đăng lại.')
- git('push','origin','HEAD:main')
- }
+ if(url==='/publish')publishAndReport(d)
  send({ok:true})
  }catch(e){send({error:e.message.slice(0,450)})}finally{if(locked)busy=false}
 }).listen(18763,'127.0.0.1',()=>console.log('http://127.0.0.1:18763/ai.html'))

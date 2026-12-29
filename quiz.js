@@ -152,7 +152,8 @@ async function init(){
  for(const subject of new Set(data.map(d=>d.subject)))$('subject').add(new Option(subject,subject))
  if(data.length){
  const selected=new URLSearchParams(location.search).get('quiz')
- const index=data.findIndex(d=>d.id===selected)
+ const params=new URLSearchParams(location.search)
+ const index=data.findIndex(d=>selected ? d.id===selected : d.title===params.get('title') && d.subject.toUpperCase()===params.get('course'))
  if(index>=0)$('subject').value=data[index].subject
  fillSets()
  if(index>=0){$('sets').value=index;resetCount();$('editor').hidden=true}

@@ -8,6 +8,9 @@ $('home').href='https://thanhbie07-spec.github.io/fu-study-web/'
 $('editor').innerHTML=`<section><h2>Tạo đề trên máy · Qwen3</h2><details><summary>Hướng dẫn nhập đề và tài liệu</summary>
 <p>1–100 câu. Điền mã môn và chọn chế độ trước khi tải tệp. Đề ảnh dùng một câu mỗi ảnh, xếp theo tên. Với văn bản, đặt từng lựa chọn A. B. trên dòng riêng và tách các câu bằng dòng ---PAGE---. Có thể chọn nhiều ảnh PNG, JPG, WebP, BMP hoặc một tệp PDF, TXT, MD. AI tự tạo đề và lưu từng câu. Hãy kiểm tra chữ, mã nguồn và đáp án trước khi đăng. Tệp dài được lấy mẫu theo số câu.</p>
 </details><div class="grid"><label>Mã môn<input id="course" maxlength="32" placeholder="VD: PRO192"></label><label>Chế độ<select id="mode"><option value="exam">Giải đề gốc · giữ nguyên câu</option><option value="compose">Soạn đề mới từ tài liệu</option></select></label></div><label>Mô hình cho đề mới<select id="model"><option value="qwen3:4b">Qwen3 4B · Nhanh</option><option value="qwen3:8b">Qwen3 8B · Chi tiết</option></select></label><label>Số câu <input type="number" min="1" max="100" value="3" id="n"></label>
+<label>Tên bộ đề (để trống để dùng tên tệp)<input id="newTitle" maxlength="120" placeholder="VD: PRO192 · Ôn cuối kỳ"></label>
+<label><input id="autoPublish" type="checkbox" checked> Tự đăng công khai lên web chính khi tạo đủ đề</label>
+<p class="hint">Đăng tên đề, câu hỏi, các lựa chọn, đáp án, lời giải và bản dịch. Tắt trước khi chọn tệp nếu cần giữ riêng hoặc duyệt trước. Ảnh và tệp nguồn ở lại trên máy.</p>
 <label><input id="translate" type="checkbox" checked> Tạo bản dịch tiếng Việt</label><br><label><input type="checkbox" id="inspect"> Xem và sửa văn bản trước khi giải (nên dùng cho ảnh mã nguồn)</label><br><input type="file" multiple accept=".txt,.md,.pdf,.png,.jpg,.jpeg,.webp,.bmp" id="file" aria-label="Tài liệu"><small id="selection"></small>
 <textarea id="source" rows="4" placeholder="Hoặc dán nội dung tại đây"></textarea>
 <button id="create">Tạo từ văn bản</button><output id="status"></output><progress id="meter" hidden style="width:100%"></progress><div id="fixes"></div><button id="resume" hidden>Tiếp tục / thử lại</button><button id="partial" hidden>Chỉ lấy câu đã xong</button><button id="pause" hidden>Tạm dừng</button>
@@ -72,7 +75,7 @@ $('model').onchange=()=>localStorage.setItem('studioModel',$('model').value)
 
 function review(d){
  if(!d)return
- const v=++version;draft=d;$('course').value=d.subject||'';$('review').hidden=false;$('title').value=d.title
+ const v=++version;draft=d;$('review').hidden=false;$('title').value=d.title
  $('questions').replaceChildren()
  d.questions.forEach((q,i)=>{
  const card=document.createElement('details')
@@ -136,7 +139,7 @@ async function track(p){
  p=await fetch('/progress').then(r=>r.json())
  }
  $('pause').hidden=true
- if(p.done===p.total){review(await fetch('/draft').then(r=>r.json()));return}
+ if(p.done===p.total){if(p.publishMessage)$('status').textContent+=' · '+p.publishMessage;review(await fetch('/draft').then(r=>r.json()));return}
  $('resume').hidden=false;$('partial').hidden=!p.done
  $('status').textContent+=' · Sửa nguồn bên dưới nếu cần rồi bấm Tiếp tục.'
  for(const e of await fetch('/failed').then(r=>r.json())){
@@ -165,10 +168,13 @@ async function create(title){
  if(!Number.isInteger(n)||n<1||n>100)throw Error('Chọn từ 1 đến 100 câu.')
  $('pause').textContent='Tạm dừng'
  if(!$('resume').hidden&&!confirm('Thay tiến độ hiện tại bằng đề mới?'))return
- const subject=$('course').value.trim().toUpperCase()||$('source').value.match(/^[A-Z]{2,}\d{2,}/)?.[0]
+ title=$('newTitle').value.trim()||title
+ const detected=$('source').value.trim().match(/^([A-Z]{2,8}\d{2,4}[a-z]?)(?=[\s_:-])/i)?.[1]?.toUpperCase()
+ const subject=$('course').value.trim().toUpperCase()||detected
+ if(detected&&subject!==detected&&!confirm('Tài liệu có mã '+detected+'. Bạn vẫn muốn tạo đề cho '+subject+'?'))return
  if(!subject)throw Error('Điền mã môn rồi bấm Tạo từ văn bản. Nội dung vẫn còn ở trên.')
  $('course').value=subject
- await track(await post('/generate',{subject,mode:$('mode').value,model:$('model').value,text:$('source').value,n,title,translate:$('translate').checked}))
+ await track(await post('/generate',{autoPublish:$('autoPublish').checked,subject,mode:$('mode').value,model:$('model').value,text:$('source').value,n,title,translate:$('translate').checked}))
 }
 $('create').onclick=()=>run(()=>create('Đề ôn tập'))
 $('file').onchange=()=>run(async()=>{
@@ -246,4 +252,13 @@ if(oldSets.length){
 }
 const state=await fetch('/progress').then(r=>r.json())
 if(state&&(state.running||state.done<state.total)) await run(()=>track(state))
-else review(await fetch('/draft').then(r=>r.json()))
+else {
+ const d=await fetch('/draft').then(r=>r.json())
+ review(d)
+ if(state?.publishMessage&&d?.title===state.title)$('status').textContent=state.publishMessage
+ const requested=new URLSearchParams(location.search).get('subject')
+ if(requested&&/^[a-z0-9_-]{1,32}$/i.test(requested)){
+ $('course').value=requested.toUpperCase();$('n').value=3
+ if(d?.subject!==requested.toUpperCase())$('review').hidden=true
+ }
+}
