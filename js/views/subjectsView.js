@@ -89,6 +89,13 @@ async function showPublishedExams(root) {
         });
         actionsWrap.append(importBtn);
       }
+      const ai=document.createElement('a');
+      ai.href='http://127.0.0.1:18763/ai.html?subject='+encodeURIComponent(code);
+      ai.textContent='Tạo đề AI cho '+code+' ↗';
+      ai.title='Dành cho máy đã cài FU Study Studio';
+      ai.target='_blank';
+      ai.rel='noopener noreferrer';
+      actionsWrap.append(ai);
       card.append(actionsWrap);
       grid.append(card);
     }

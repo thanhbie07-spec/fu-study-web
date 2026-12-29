@@ -16,7 +16,7 @@ export function createPwaManager({ onChange = () => {} } = {}) {
       ? Boolean(window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone)
       : false,
     swStatus: 'idle', // 'idle' | 'active' | 'updating' | 'unsupported' | 'error'
-    cacheName: 'fu-study-shell-v73',
+    cacheName: 'fu-study-shell-v74',
     cachedCount: 0,
     updateAvailable: false,
     updateDismissed: false,

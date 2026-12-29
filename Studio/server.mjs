@@ -1,3 +1,5 @@
+import {verifyAnswer} from './verify.mjs'
+import {sourcesFor} from './sources.mjs'
 import http from 'node:http'
 import {readFileSync as read,writeFileSync as write,existsSync,renameSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
@@ -11,7 +13,7 @@ const here=fileURLToPath(new URL('.',import.meta.url))
 const path='js/data/ai.json', db=join(root,path), draft=join(here,'draft.json')
 const git=(...args)=>execFileSync('git',args,{cwd:root,timeout:90000,encoding:'utf8',env:{...process.env,GIT_TERMINAL_PROMPT:'0'}}).trim()
 const save=(file,x)=>{write(file+'.tmp',JSON.stringify(x,null,2)+'\n');renameSync(file+'.tmp',file)}
-const files={'/quiz.css':['quiz.css','text/css'],'/quiz.js':['quiz.js','text/javascript'],'/':['ai.html','text/html'],'/ai.html':['ai.html','text/html'],'/js/data/ai.json':[path,'application/json'],'/editor.js':[join(here,'editor.js'),'text/javascript',true]}
+const files={'/sources.mjs':[join(here,'sources.mjs'),'text/javascript',true],'/quiz.css':['quiz.css','text/css'],'/quiz.js':['quiz.js','text/javascript'],'/':['ai.html','text/html'],'/ai.html':['ai.html','text/html'],'/js/data/ai.json':[path,'application/json'],'/editor.js':[join(here,'editor.js'),'text/javascript',true]}
 for(const f of ['pdf.min.mjs','pdf.worker.min.mjs'])files['/'+f]=['assets/ocr/'+f,'text/javascript']
 for(const f of ['tesseract.min.js','worker.min.js','tesseract-core-lstm.wasm.js','eng.traineddata.gz','vie.traineddata.gz']){
  files['/ocr/'+f]=['assets/ocr/'+f,f.endsWith('.js')?'text/javascript':'application/octet-stream']
@@ -48,12 +50,22 @@ function subjectName(v){
  if(!/^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(s)||/^(CON|PRN|AUX|NUL|COM\d|LPT\d)$/.test(s))throw Error('Mã môn cần từ 1–32 ký tự chữ, số, gạch dưới hoặc gạch ngang.')
  return s
 }
+function revision(d){
+ return createHash('sha256').update(JSON.stringify([d.title,d.subject,d.questions.map(signature)])).digest('hex')
+}
 function archive(d){
  d.subject=subjectName(d.subject)
  if(!/^[a-f0-9-]{36}$/.test(d.id||''))d.id=randomUUID()
  const folder=join(library,d.subject)
  mkdirSync(folder,{recursive:true})
- save(join(folder,d.id+'.json'),d)
+ const file=join(folder,d.id+'.json')
+ if(existsSync(file)){
+  const previous=JSON.parse(read(file))
+  if(d._revision!==previous._revision&&revision(previous)!==revision(d))throw Error('Đã có bản mới ở tab khác. Tải lại để tránh ghi đè.')
+  d._base=previous._base
+ }
+ d._revision=revision(d)
+ save(file,d)
 }
 function listLibrary(){
  const docs=[]
@@ -74,11 +86,11 @@ const cacheDir=join(here,'cache')
 mkdirSync(cacheDir,{recursive:true})
 async function cachedSolve(text){
  const model=pickModel(job.model)
- const key=createHash('sha256').update(JSON.stringify([model,text,job.translate,job.mode])).digest('hex')
+ const key=createHash('sha256').update(JSON.stringify(['v3',model,text,job.translate,job.mode])).digest('hex')
  const path=join(cacheDir,key+'.json')
  const use=job.mode==='exam'&&job.exact
  if(use&&existsSync(path)){
- const q=JSON.parse(read(path));validate(q);if(job.items.some(x=>x&&x.question===q.question&&JSON.stringify(x.options)===JSON.stringify(q.options)))throw Error('Trùng câu đã giải. Kiểm tra nguồn.');return q
+ const q=JSON.parse(read(path));validate(q);verifyAnswer(q);if(job.items.some(x=>x&&x.question===q.question&&JSON.stringify(x.options)===JSON.stringify(q.options)))throw Error('Trùng câu đã giải. Kiểm tra nguồn.');return q
  }
  const q=await solve(text,job.translate,job.items.filter(Boolean),job.exact,model,job.mode)
  if(use)save(path,q)
@@ -90,8 +102,8 @@ function publishQuiz(d){
  if(git('branch','--show-current')!=='main'||git('remote','get-url','origin')!=='https://github.com/thanhbie07-spec/fu-study-web.git')throw Error('Kiểm tra lại kho Git.')
  if(git('status','--porcelain'))throw Error('Kho Git đang có thay đổi chưa lưu. Đề vẫn còn trong thư viện máy.')
  const subject=subjectName(d.subject)
- const questions=d.questions.map(q=>{
-  validate(q)
+ const questions=d.questions.map((q,i)=>{
+  try{validate(q);verifyAnswer(q)}catch(e){throw Error('Câu '+(i+1)+' · '+e.message)}
   const {question,options,answer,answers,explanation,vi}=q
   return {question,options,answer,answers,explanation,vi:vi?{question:vi.question,options:vi.options}:undefined}
  })
@@ -103,7 +115,8 @@ function publishQuiz(d){
  const sets=JSON.parse(read(db))
  const old=sets.find(s=>s.id===item.id)
  if(old&&old.subject!==item.subject)throw Error('Mã môn không trùng với đề đã đăng.')
- if(!old||JSON.stringify(old)!==JSON.stringify(item)){
+ if(old&&revision(old)!==revision(item)&&d._base!==revision(old))throw Error('Bản công khai đã thay đổi. Hãy đối chiếu trước khi thay thế.')
+ if(!old||revision(old)!==revision(item)){
   if(ahead)throw Error('Cần đẩy phiên bản đang chờ trước khi đăng bản sửa.')
   if(old)sets[sets.indexOf(old)]=item
   else sets.unshift(item)
@@ -117,6 +130,7 @@ function publishQuiz(d){
 function publishAndReport(d){
  try{
   publishQuiz(d)
+  d._base=revision(d);save(join(library,d.subject,d.id+'.json'),d);save(draft,d)
   if(job?.id===d.id)job.publishMessage='Đã đẩy đề lên web chính · '+d.subject+'. GitHub Pages đang cập nhật.'
  }catch(e){
   if(job?.id===d.id)job.publishMessage='Đã lưu trên máy. Chưa đăng được, hãy bấm Đăng lên FU Study để thử lại. '+e.message.slice(0,240)
@@ -127,7 +141,7 @@ function publishAndReport(d){
 let running=false,paused=false
 function info(){
  if(!job)return null
- return {autoPublish:!!job.autoPublish,publishMessage:job.publishMessage,subject:job.subject,model:pickModel(job.model),running,done:job.items.filter(Boolean).length,total:job.sources.length,current:job.current,errors:job.errors,paused,title:job.title,translate:job.translate}
+ return {id:job.id,mode:job.mode,autoPublish:!!job.autoPublish,publishMessage:job.publishMessage,subject:job.subject,model:pickModel(job.model),running,done:job.items.filter(Boolean).length,total:job.sources.length,current:job.current,errors:job.errors,paused,title:job.title,translate:job.translate}
 }
 async function processJob(){
  running=true;paused=false;job.errors=[]
@@ -146,7 +160,8 @@ async function processJob(){
  }catch(e){job.errors.push({index:job.current-1,message:e.message})}
  finally{
   try{
-   if(job.autoPublish&&!job.errors.length&&job.items.every(Boolean)){
+   if(paused&&job.items.every(Boolean)){job.publishMessage="Đã dừng trước khi đăng. Bấm Đăng lên FU Study nếu muốn công khai.";save(checkpoint,job)}
+   if(!paused&&job.autoPublish&&!job.errors.length&&job.items.every(Boolean)){
     const ready=JSON.parse(read(draft))
     if(ready.id!==job.id||ready.questions.length!==job.sources.length)throw Error('Bản nháp không trùng tiến độ.')
     publishAndReport(ready)
@@ -156,17 +171,8 @@ async function processJob(){
  }
 }
 function begin(d){
- const n=d.n
- if(!Number.isInteger(n)||n<1||n>100||!d.text?.trim())throw Error('Cần nội dung và 1–100 câu.')
- const subject=subjectName(d.subject);const pages=d.text.split(/\n---PAGE---\n/)
- const split=d.text.split(/(?=^(?:Question|Câu)\s*\d+[.:)]?\s)/gim).map(t=>t.trim()).filter(Boolean)
- const exact=d.mode==='exam'&&(pages.length===n||split.length===n)
- if(d.mode==='exam'&&!exact)throw Error('Số câu chưa khớp. Mỗi ảnh một câu hoặc tách đề bằng dòng ---PAGE--- giữa các câu.')
- const sources=pages.length===n?pages:split.length===n?split:Array.from({length:n},(_,i)=>{
- const t=pages[Math.floor(i*pages.length/n)]
- const pos=Math.floor(i*d.text.length/n)
- return pages.length>1?t:d.text.slice(Math.max(0,pos-300), Math.min(pos+4500,Math.ceil((i+1)*d.text.length/n)+500))
- })
+ const subject=subjectName(d.subject)
+ const sources=sourcesFor(d),n=sources.length,exact=d.mode==='exam'
  if(existsSync(draft))save(join(here,'previous-draft.json'),JSON.parse(read(draft)))
  results={};save(auditFile,results)
  job={autoPublish:d.autoPublish===true,id:randomUUID(),subject,mode:d.mode,model:pickModel(d.model),title:d.title,sources,exact,translate:!!d.translate,items:Array(n).fill(null),errors:[]}
@@ -203,7 +209,8 @@ http.createServer(async(req,res)=>{
  const d=JSON.parse(raw)
  if(url==='/cancel'){cancel=true;return send({ok:true})}
  if(checking)throw Error('GPT đang kiểm tra đề.')
- if(url==='/pause'){paused=true;return send(info())}
+ if(['/resume','/pause','/partial'].includes(url)&&d.id!==job?.id)throw Error('Đề đang mở đã thay đổi. Hãy tải lại trang.')
+ if(url==='/pause'){if(running)paused=true;return send(info())}
  if(running)throw Error('Đang tạo đề. Hãy tạm dừng trước khi sửa.')
  if(url==='/partial'&&job&&job.items.some(Boolean)){
  save(join(here,'incomplete.json'),job);job.autoPublish=false
@@ -213,18 +220,20 @@ http.createServer(async(req,res)=>{
  return send(info())
  }
  if(url==='/resume'&&job){
- job.model=pickModel(job.model);save(checkpoint,job)
+ if(job.items.every(Boolean))throw Error('Đề đã hoàn tất.')
+ job.model=pickModel(job.model)
+ job.autoPublish=d.autoPublish===true
  for(const [key,v] of Object.entries(d.fixes||{}))if(job.errors.some(e=>e.index===Number(key)))job.sources[key]=v
- processJob();return send(info())
+ save(checkpoint,job);processJob();return send(info())
  }
  if(!d.title?.trim())throw Error('Nhập tên bộ đề.')
- if(url==='/generate'){begin(d);return send(info())}
+ if(url==='/generate'){if(job?.items.includes(null)&&d.replaceId!==job.id)throw Error('Có đề khác chưa hoàn tất. Tải lại để tiếp tục.');begin(d);return send(info())}
  if(job&&job.items.includes(null))throw Error('Còn câu chưa xong. Hãy tiếp tục tạo đề trước khi đăng.')
  if(!['/save','/publish','/check'].includes(url)||!d.questions?.length)throw Error('Thiếu đề.')
  d.questions.forEach(validate)
  const only=d.only;delete d.only;archive(d);save(draft,d)
- if(url==='/check'){audit(d.questions,only);return send({ok:true})}
- if(url==='/publish')publishAndReport(d)
- send({ok:true})
+ if(url==='/check'){audit(d.questions,only);return send({ok:true,revision:d._revision})}
+ if(url==='/publish'){try{publishAndReport(d)}catch(e){return send({error:e.message.slice(0,420),revision:d._revision})}}
+ send({ok:true,revision:d._revision})
  }catch(e){send({error:e.message.slice(0,450)})}finally{if(locked)busy=false}
 }).listen(18763,'127.0.0.1',()=>console.log('http://127.0.0.1:18763/ai.html'))

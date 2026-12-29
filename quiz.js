@@ -77,8 +77,58 @@ function resetCount(){
  $('count').max=$('count').value=pool().length
  $('minutes').value=current()?.minutes||0
 }
+const prefix=key+':'
+function savedAttempts(){
+ const items=[]
+ try{
+  for(let i=0;i<localStorage.length;i++){
+   const k=localStorage.key(i)
+   if(k!==key&&!k?.startsWith(prefix))continue
+   try{
+    const saved=JSON.parse(localStorage.getItem(k))
+    if(saved?.questions?.length&&saved.answers)items.push({...saved,storageKey:k})
+   }catch{}
+  }
+ }catch{}
+ return items.sort((a,b)=>(b.updated||0)-(a.updated||0))
+}
+function showAttempts(autoExpired=false){
+ notice('')
+ const rows=savedAttempts()
+ const latest=rows[0]
+ if(autoExpired&&latest&&!latest.finished&&latest.deadline&&latest.deadline<=Date.now()){
+  session=latest;finish(true);return
+ }
+ for(const saved of rows){
+  const row=add($('notice'),'div','')
+  const expired=!saved.finished&&saved.deadline&&saved.deadline<=Date.now()
+  const back=add(row,'button',(saved.finished||expired?'Xem kết quả':'Tiếp tục')+' · '+saved.title)
+  back.onclick=()=>{
+   try{session=JSON.parse(localStorage.getItem(saved.storageKey))||saved}catch{session=saved}
+   session.storageKey=saved.storageKey
+   if(!session.finished&&session.deadline&&session.deadline<=Date.now())finish(true)
+   else render()
+   $(session.finished?'summary':'bar').scrollIntoView()
+  }
+  const remove=add(row,'button','Xóa lượt')
+  remove.setAttribute('aria-label','Xóa lượt '+saved.title)
+  remove.onclick=()=>{
+   if(!confirm('Xóa lượt làm bài này trên thiết bị?'))return
+   try{localStorage.removeItem(saved.storageKey);row.remove()}catch{notice('Không xóa được lượt trên trình duyệt.')}
+  }
+ }
+}
+function complete(i){
+ const q=session.questions[i]
+ return asList(session.answers[i]).length===correct(q).length
+}
+function completedCount(){
+ return session.questions.reduce((total,_,i)=>total+Number(complete(i)),0)
+}
+
 function persist(){
- try{localStorage.setItem(key,JSON.stringify(session))}catch{notice('Không lưu được phiên trên thiết bị. Hãy giữ trang mở khi làm bài.')}
+ session.updated=Date.now()
+ try{localStorage.setItem(session.storageKey,JSON.stringify(session))}catch{notice('Không lưu được phiên trên thiết bị. Hãy giữ trang mở khi làm bài.')}
 }
 function start(practice,overrideQuestions,overrideTitle){
  if(!overrideQuestions){
@@ -86,16 +136,16 @@ function start(practice,overrideQuestions,overrideTitle){
  }
  const list=overrideQuestions?[...overrideQuestions]:[...pool()]
  if(!overrideQuestions&&$('shuffle').checked)for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}
- const minutes=overrideQuestions?0:Number($('minutes').value)
+ const minutes=practice?0:overrideQuestions?(session?.minutes||0):Number($('minutes').value)
  const title=overrideTitle||($('sets').value==='all'?$('subject').value+' · Tổng hợp':current()?.title||$('subject').value)
  const count=overrideQuestions?list.length:Number($('count').value)
- session={questions:list.slice(0,count),title,answers:{},checked:{},openVi:{},practice,deadline:minutes&&!practice?Date.now()+minutes*60000:0}
+ session={storageKey:prefix+crypto.randomUUID(),minutes,questions:list.slice(0,count),title,answers:{},checked:{},openVi:{},practice,deadline:minutes&&!practice?Date.now()+minutes*60000:0}
  persist();render()
  $('bar').scrollIntoView({block:'start'})
 }
 function update(){
  const {answers,questions}=session
- const total=Object.keys(answers).length
+ const total=completedCount()
  $('score').textContent='Đã làm '+total+'/'+questions.length
 }
 function tick(){
@@ -112,13 +162,12 @@ function finish(expired){
 function backToSetup(){
  clearInterval(timer)
  session=null
- try{localStorage.removeItem(key)}catch{}
+ showAttempts()
  $('bar').hidden=true
  $('summary').hidden=true
  $('list').replaceChildren()
  $('setup').hidden=false
  document.querySelectorAll('nav button:not(#themeToggle)').forEach(b=>b.hidden=false)
- notice('')
 }
 function showSummary(){
  const {answers,questions,expired}=session
@@ -173,6 +222,7 @@ function question(q,i){
     if(session.practice&&session.checked?.[i])return
     const selected=new Set(asList(session.answers[i]))
     if(selected.has(j))selected.delete(j)
+    else if(selected.size>=q.answers.length){output.textContent='Đã chọn đủ. Bỏ một đáp án trước khi đổi.';return}
     else selected.add(j)
     if(selected.size)session.answers[i]=[...selected].sort((a,b)=>a-b)
     else delete session.answers[i]
@@ -195,6 +245,7 @@ function question(q,i){
   const t=add(card,'details','')
   t.open=Boolean(session.openVi?.[i])
   t.addEventListener('toggle',()=>{
+   if(!session||!t.isConnected)return
    session.openVi=session.openVi||{}
    session.openVi[i]=t.open
    persist()
@@ -222,7 +273,7 @@ function question(q,i){
   if(checkBtn){
    const countPicked=asList(answer).length
    checkBtn.hidden=reveal
-   checkBtn.disabled=countPicked===0
+   checkBtn.disabled=!complete(i)
    checkBtn.textContent=countPicked>0?'Kiểm tra đáp án ('+countPicked+'/'+q.answers.length+' đã chọn)':'Kiểm tra đáp án'
   }
   solution.hidden=!reveal
@@ -254,13 +305,11 @@ function render(){
  if(session.deadline){timer=setInterval(tick,500);tick()}
 }
 $('submit').onclick=()=>{
- const left=session.questions.length-Object.keys(session.answers).length
- if(!left||confirm('Còn '+left+' câu chưa trả lời. Nộp bài ngay?'))finish(false)
+ const left=session.questions.length-completedCount()
+ if(!left||confirm('Còn '+left+' câu chưa chọn đủ đáp án. Nộp bài ngay?'))finish(Boolean(session.deadline&&Date.now()>=session.deadline))
 }
 $('exitQuiz').onclick=()=>{
- const answered=Object.keys(session?.answers||{}).length
- if(answered&&!confirm('Thoát bài đang làm? Tiến độ hiện tại sẽ bị xóa.'))return
- backToSetup()
+ persist();backToSetup()
 }
 $('start').onclick=()=>start(false)
 $('practice').onclick=()=>start(true)
@@ -288,13 +337,6 @@ async function init(){
   if(index>=0){$('sets').value=index;resetCount();$('editor').hidden=true}
   $('setup').hidden=false;notice('')
  }else notice('Chưa có đề.')
- let saved
- try{saved=JSON.parse(localStorage.getItem(key))}catch{}
- if(saved?.questions?.length){
-  const expired=!saved.finished&&saved.deadline&&saved.deadline<=Date.now()
-  if(expired&&!explicitQuiz){session=saved;finish(true);return}
-  const back=add($('notice'),'button',(saved.finished||expired?'Xem kết quả':'Tiếp tục')+' · '+saved.title)
-  back.onclick=()=>{session=saved;if(expired)finish(true);else render()}
- }
+ showAttempts(!explicitQuiz)
 }
 init().catch(e=>notice('Không tải được thư viện. Hãy thử tải lại. '+e.message))

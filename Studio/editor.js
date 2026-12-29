@@ -1,3 +1,6 @@
+import {splitExam} from './sources.mjs'
+let trackedId,dirty=false
+window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}})
 const $=id=>document.getElementById(id)
 function switchToLibrary(){
  $('editor').hidden=true
@@ -7,7 +10,7 @@ function switchToLibrary(){
 $('home').href='https://thanhbie07-spec.github.io/fu-study-web/'
 $('editor').innerHTML=`<section><h2>Tạo đề trên máy · Qwen3</h2><details><summary>Hướng dẫn nhập đề và tài liệu</summary>
 <p>1–100 câu. Điền mã môn và chọn chế độ trước khi tải tệp. Đề ảnh dùng một câu mỗi ảnh, xếp theo tên. Với văn bản, đặt từng lựa chọn A. B. trên dòng riêng và tách các câu bằng dòng ---PAGE---. Có thể chọn nhiều ảnh PNG, JPG, WebP, BMP hoặc một tệp PDF, TXT, MD. AI tự tạo đề và lưu từng câu. Hãy kiểm tra chữ, mã nguồn và đáp án trước khi đăng. Tệp dài được lấy mẫu theo số câu.</p>
-</details><div class="grid"><label>Mã môn<input id="course" maxlength="32" placeholder="VD: PRO192"></label><label>Chế độ<select id="mode"><option value="exam">Giải đề gốc · giữ nguyên câu</option><option value="compose">Soạn đề mới từ tài liệu</option></select></label></div><label>Mô hình cho đề mới<select id="model"><option value="qwen3:4b">Qwen3 4B · Nhanh</option><option value="qwen3:8b">Qwen3 8B · Chi tiết</option></select></label><label>Số câu <input type="number" min="1" max="100" value="3" id="n"></label>
+</details><div class="grid"><label>Mã môn<input id="course" maxlength="32" placeholder="VD: PRO192"></label><label>Chế độ<select id="mode"><option value="exam">Giải đề gốc · giữ nguyên câu</option><option value="compose">Soạn đề mới từ tài liệu</option></select></label></div><label>Mô hình cho đề mới<select id="model"><option value="qwen3:4b">Qwen3 4B · Nhanh</option><option value="qwen3:8b">Qwen3 8B · Chi tiết</option></select></label><label>Số câu khi soạn mới <input type="number" min="1" max="100" value="3" id="n"></label>
 <label>Tên bộ đề (để trống để dùng tên tệp)<input id="newTitle" maxlength="120" placeholder="VD: PRO192 · Ôn cuối kỳ"></label>
 <label><input id="autoPublish" type="checkbox" checked> Tự đăng công khai lên web chính khi tạo đủ đề</label>
 <p class="hint">Đăng tên đề, câu hỏi, các lựa chọn, đáp án, lời giải và bản dịch. Tắt trước khi chọn tệp nếu cần giữ riêng hoặc duyệt trước. Ảnh và tệp nguồn ở lại trên máy.</p>
@@ -28,10 +31,12 @@ $('home').after(toLibrary,toEditor)
 async function post(url,d){
  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
  const x=await r.json()
+ if(x.revision&&draft?.id===d.id){draft._revision=x.revision;dirty=false}
  if(x.error)throw Error(x.error)
  return x
 }
 let draft
+$('title').oninput=()=>{dirty=true}
 let version=0
 function renderChecks(a){
  const flagged=[]
@@ -75,7 +80,7 @@ $('model').onchange=()=>localStorage.setItem('studioModel',$('model').value)
 
 function review(d){
  if(!d)return
- const v=++version;draft=d;$('review').hidden=false;$('title').value=d.title
+ const v=++version;dirty=false;draft=d;$('review').hidden=false;$('title').value=d.title
  $('questions').replaceChildren()
  d.questions.forEach((q,i)=>{
  const card=document.createElement('details')
@@ -107,7 +112,7 @@ function review(d){
  const note=document.createElement('output')
  note.id='checked-'+i
  card.addEventListener('input',()=>{
- version++
+ version++;dirty=true
  note.textContent='Đã sửa. Kiểm tra lại để cập nhật nhận xét.'
  note.style.color='#963c06'
  $('stats').textContent='Bản nháp có thay đổi.'
@@ -125,7 +130,11 @@ async function run(fn){
  finally{fields.forEach(x=>x.disabled=false)}
 }
 async function track(p){
- $('review').hidden=true
+ trackedId=p.id
+ $('autoPublish').checked=!!p.autoPublish
+ $('mode').value=p.mode||'exam';refreshMode()
+ $('model').value=p.model
+ dirty=false;$('review').hidden=true
  $('course').value=p.subject||'';$('n').value=p.total;$('translate').checked=p.translate
  $('fixes').replaceChildren()
  $('resume').hidden=true;$('partial').hidden=true
@@ -137,9 +146,10 @@ async function track(p){
  if(!p.running)break
  await new Promise(resolve=>setTimeout(resolve,2000))
  p=await fetch('/progress').then(r=>r.json())
+ if(p.id!==trackedId)throw Error('Đề đã thay đổi ở tab khác. Hãy tải lại trang.')
  }
  $('pause').hidden=true
- if(p.done===p.total){if(p.publishMessage)$('status').textContent+=' · '+p.publishMessage;review(await fetch('/draft').then(r=>r.json()));return}
+ if(p.done===p.total){$('model').value=localStorage.getItem('studioModel')||'qwen3:4b';if(p.publishMessage)$('status').textContent+=' · '+p.publishMessage;review(await fetch('/draft').then(r=>r.json()));return}
  $('resume').hidden=false;$('partial').hidden=!p.done
  $('status').textContent+=' · Sửa nguồn bên dưới nếu cần rồi bấm Tiếp tục.'
  for(const e of await fetch('/failed').then(r=>r.json())){
@@ -147,13 +157,13 @@ async function track(p){
  $('fixes').append('Câu '+(e.index+1)+' · '+e.message,el)
  }
 }
-$('pause').onclick=async()=>{await post('/pause',{});$('pause').textContent='Sẽ dừng sau câu này'}
+$('pause').onclick=async()=>{await post('/pause',{id:trackedId});$('pause').textContent='Sẽ dừng sau câu này'}
 $('resume').onclick=()=>run(async()=>{
  const fixes=Object.fromEntries([...$('fixes').querySelectorAll('textarea')].map(x=>[x.dataset.index,x.value]))
- await track(await post('/resume',{fixes}))
+ await track(await post('/resume',{id:trackedId,fixes,autoPublish:$('autoPublish').checked}))
 })
 $('partial').onclick=()=>run(async()=>{
- if(confirm('Kết thúc lần tạo này và bỏ các câu chưa xong khỏi đề?'))await track(await post('/partial',{}))
+ if(confirm('Kết thúc lần tạo này và bỏ các câu chưa xong khỏi đề?'))await track(await post('/partial',{id:trackedId}))
 })
 async function openOCR(){
  const base=location.origin+'/ocr/'
@@ -163,8 +173,9 @@ async function openOCR(){
  return await window.Tesseract.createWorker(['eng','vie'],1,{workerPath:base+'worker.min.js',workerBlobURL:false,corePath:base+'tesseract-core-lstm.wasm.js',langPath:base.slice(0,-1),cacheMethod:'none'})
 }
 async function create(title){
+ if(dirty&&!confirm('Bạn có thay đổi chưa lưu. Bỏ thay đổi để tạo đề mới?'))return
  let n=Number($('n').value)
- if($('mode').value==='exam'){const parts=$('source').value.split(/\n---PAGE---\n|(?=^(?:Question|Câu)\s*\d+[.:)]?\s)/gim).filter(x=>x.trim());if(parts.length===1&&/^\s*A[.)]\s+/m.test(parts[0]))n=1}
+ if($('mode').value==='exam')n=splitExam($('source').value).length
  if(!Number.isInteger(n)||n<1||n>100)throw Error('Chọn từ 1 đến 100 câu.')
  $('pause').textContent='Tạm dừng'
  if(!$('resume').hidden&&!confirm('Thay tiến độ hiện tại bằng đề mới?'))return
@@ -174,7 +185,7 @@ async function create(title){
  if(detected&&subject!==detected&&!confirm('Tài liệu có mã '+detected+'. Bạn vẫn muốn tạo đề cho '+subject+'?'))return
  if(!subject)throw Error('Điền mã môn rồi bấm Tạo từ văn bản. Nội dung vẫn còn ở trên.')
  $('course').value=subject
- await track(await post('/generate',{autoPublish:$('autoPublish').checked,subject,mode:$('mode').value,model:$('model').value,text:$('source').value,n,title,translate:$('translate').checked}))
+ await track(await post('/generate',{replaceId:trackedId,autoPublish:$('autoPublish').checked,subject,mode:$('mode').value,model:$('model').value,text:$('source').value,n,title,translate:$('translate').checked}))
 }
 $('create').onclick=()=>run(()=>create('Đề ôn tập'))
 $('file').onchange=()=>run(async()=>{
@@ -225,7 +236,7 @@ $('file').onchange=()=>run(async()=>{
  $('source').value=pages.join($('mode').value==='exam'&&pages.length===Number($('n').value)?'\n---PAGE---\n':'\n')
  }else $('source').value=await file.text()
  if(!$('source').value.trim())throw Error('Không đọc được chữ. Nếu là bản scan, hãy nhận dạng chữ trước.')
- if($('inspect').checked){$('status').textContent='Đã đọc tài liệu. Kiểm tra ký hiệu, chữ số và tên hàm, sau đó bấm Tạo từ văn bản.';return}
+ if($('inspect').checked){if(!$('newTitle').value.trim())$('newTitle').value=file.name.replace(/\.[^.]+$/,'');$('status').textContent='Đã đọc tài liệu. Kiểm tra ký hiệu, chữ số và tên hàm, sau đó bấm Tạo từ văn bản.';return}
  await create(file.name.replace(/\.[^.]+$/,''))
 })
 $('try').onclick=()=>run(async()=>{draft.title=$('title').value.trim();await post('/save',draft);location.href='./ai.html?quiz='+draft.id})
@@ -236,6 +247,11 @@ for(const action of ['save','publish'])$(action).onclick=()=>run(async()=>{
  await post('/'+action,draft)
  $('status').textContent=action==='save'?'Đã lưu vào thư mục môn.':'Đã đẩy lên GitHub. Chờ Pages cập nhật rồi tải lại trang.'
 })
+function refreshMode(){
+ $('n').parentElement.hidden=$('mode').value==='exam'
+}
+$('mode').addEventListener('change',refreshMode)
+refreshMode()
 const oldSets=await fetch('/library').then(r=>r.json())
 if(oldSets.length){
  const choose=document.createElement('select')
@@ -245,7 +261,7 @@ if(oldSets.length){
  choose.onchange=async()=>{
  if(choose.value==='')return
  if(!confirm('Mở đề đã lưu và thay bản nháp hiện tại?'))return
- const d=oldSets[Number(choose.value)]
+ const d=(await fetch('/library').then(r=>r.json())).find(x=>x.id===oldSets[Number(choose.value)].id);if(!d)return
  await run(async()=>{await post('/save',d);review(d)})
  }
  $('editor').querySelector('section').prepend(choose)
@@ -255,7 +271,7 @@ if(state&&(state.running||state.done<state.total)) await run(()=>track(state))
 else {
  const d=await fetch('/draft').then(r=>r.json())
  review(d)
- if(state?.publishMessage&&d?.title===state.title)$('status').textContent=state.publishMessage
+ if(state?.publishMessage&&d?.id===state.id)$('status').textContent=state.publishMessage
  const requested=new URLSearchParams(location.search).get('subject')
  if(requested&&/^[a-z0-9_-]{1,32}$/i.test(requested)){
  $('course').value=requested.toUpperCase();$('n').value=3
