@@ -37,18 +37,24 @@ function render(){
  add('small','CÂU '+(i+1))
  add('h2',q.question)
  const buttons=q.options.map((v,j)=>{
- const b=add('button','ABCD'[j]+'.  '+v)
+ const b=add('button','ABCDEFGH'[j]+'.  '+v)
  b.onclick=()=>{
  picked.set(i,j===q.answer);update()
  buttons.forEach((el,k)=>{el.className=k===q.answer?'ok':k===j?'bad':'';el.setAttribute('aria-pressed',String(k===j))})
- feedback.textContent=j===q.answer?'Chính xác!':'Chưa đúng. Đáp án là '+'ABCD'[q.answer]+'.'
+ feedback.textContent=j===q.answer?'Chính xác!':'Chưa đúng. Đáp án là '+'ABCDEFGH'[q.answer]+'.'
  }
  return b
  })
+ if(q.vi){
+ const translation=add('details','')
+ add('summary','Bản dịch tiếng Việt',translation)
+ add('strong',q.vi.question,translation)
+ q.vi.options.forEach((v,j)=>add('div','ABCDEFGH'[j]+'. '+v,translation))
+ }
  const feedback=add('output','')
  const details=add('details','')
  add('summary','AI lời giải',details)
- add('strong','Đáp án '+'ABCD'[q.answer]+' · '+q.options[q.answer],details)
+ add('strong','Đáp án '+'ABCDEFGH'[q.answer]+' · '+q.options[q.answer],details)
  add('div',q.explanation,details)
  find('list').append(card)
  })
