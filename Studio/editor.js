@@ -1,14 +1,27 @@
 const $=id=>document.getElementById(id)
+function switchToLibrary(){
+ $('editor').hidden=true
+ $('setup').scrollIntoView()
+}
+
 $('home').href='https://thanhbie07-spec.github.io/fu-study-web/'
-$('editor').innerHTML=`<section><h2>Tạo đề trên máy · Qwen3</h2>
+$('editor').innerHTML=`<section><h2>Tạo đề trên máy · Qwen3</h2><details><summary>Hướng dẫn nhập đề và tài liệu</summary>
 <p>1–100 câu. Điền mã môn và chọn chế độ trước khi tải tệp. Đề ảnh dùng một câu mỗi ảnh, xếp theo tên. Với văn bản, đặt từng lựa chọn A. B. trên dòng riêng và tách các câu bằng dòng ---PAGE---. Có thể chọn nhiều ảnh PNG, JPG, WebP, BMP hoặc một tệp PDF, TXT, MD. AI tự tạo đề và lưu từng câu. Hãy kiểm tra chữ, mã nguồn và đáp án trước khi đăng. Tệp dài được lấy mẫu theo số câu.</p>
-<div class="grid"><label>Mã môn<input id="course" maxlength="32" placeholder="VD: PRO192"></label><label>Chế độ<select id="mode"><option value="exam">Giải đề gốc · giữ nguyên câu</option><option value="compose">Soạn đề mới từ tài liệu</option></select></label></div><label>Mô hình cho đề mới<select id="model"><option value="qwen3:4b">Qwen3 4B · Nhanh</option><option value="qwen3:8b">Qwen3 8B · Chi tiết</option></select></label><label>Số câu <input type="number" min="1" max="100" value="3" id="n"></label>
+</details><div class="grid"><label>Mã môn<input id="course" maxlength="32" placeholder="VD: PRO192"></label><label>Chế độ<select id="mode"><option value="exam">Giải đề gốc · giữ nguyên câu</option><option value="compose">Soạn đề mới từ tài liệu</option></select></label></div><label>Mô hình cho đề mới<select id="model"><option value="qwen3:4b">Qwen3 4B · Nhanh</option><option value="qwen3:8b">Qwen3 8B · Chi tiết</option></select></label><label>Số câu <input type="number" min="1" max="100" value="3" id="n"></label>
 <label><input id="translate" type="checkbox" checked> Tạo bản dịch tiếng Việt</label><br><label><input type="checkbox" id="inspect"> Xem và sửa văn bản trước khi giải (nên dùng cho ảnh mã nguồn)</label><br><input type="file" multiple accept=".txt,.md,.pdf,.png,.jpg,.jpeg,.webp,.bmp" id="file" aria-label="Tài liệu"><small id="selection"></small>
 <textarea id="source" rows="4" placeholder="Hoặc dán nội dung tại đây"></textarea>
 <button id="create">Tạo từ văn bản</button><output id="status"></output><progress id="meter" hidden style="width:100%"></progress><div id="fixes"></div><button id="resume" hidden>Tiếp tục / thử lại</button><button id="partial" hidden>Chỉ lấy câu đã xong</button><button id="pause" hidden>Tạm dừng</button>
 <div id="review" hidden><hr><h2>Kiểm tra trước khi đăng</h2>
-<label>Tên bộ đề <input id="title"></label><p><strong>GPT-OSS 20B · Kiểm tra trên máy</strong><br>Đối chiếu đáp án, lời giải và bản dịch. Nhận xét chỉ lưu trên máy. Kiểm tra sẽ lưu bản nháp hiện tại.</p><button id="check">Kiểm tra cả đề / tiếp tục</button> <button id="stopGPT" hidden>Dừng sau câu này</button><output id="stats"></output><div id="flags"></div><div id="questions"></div>
+<label>Tên bộ đề <input id="title"></label><p><strong>GPT-OSS 20B · Kiểm tra trên máy</strong><br>Đối chiếu đáp án, lời giải và bản dịch. Nhận xét chỉ lưu trên máy. Kiểm tra sẽ lưu bản nháp hiện tại.</p><button id="check">Kiểm tra cả đề / tiếp tục</button> <button id="stopGPT" hidden>Dừng sau câu này</button><output id="stats"></output><div id="flags"></div><div id="toolbar"></div><div id="questions"></div>
 <button id="save">Lưu vào môn</button> <button id="try">Lưu & làm thử</button> <button id="publish" style="background:#1745ad;color:white">Đăng lên FU Study</button></div></section>`
+$('toolbar').append($('save'),document.createTextNode(' '),$('try'),document.createTextNode(' '),$('publish'))
+const toLibrary=document.createElement('button')
+toLibrary.textContent='Thư viện & làm bài ↓'
+toLibrary.onclick=switchToLibrary
+const toEditor=document.createElement('button')
+toEditor.textContent='Mở Studio'
+toEditor.onclick=()=>{$('editor').hidden=false;$('editor').scrollIntoView()}
+$('home').after(toLibrary,toEditor)
 async function post(url,d){
  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
  const x=await r.json()
@@ -25,14 +38,14 @@ function renderChecks(a){
  if(!el)continue
  done++
  el.textContent=(x.ok?'GPT đồng ý':x.choice==='?'?'Chưa đủ dữ kiện':'Cần xem lại')+' · GPT chọn '+x.choice+'\n'+x.reason
- el.style.color=x.ok?'#096342':'#963c06'
+ el.closest('details').classList.toggle('flagged',!x.ok);el.style.color=x.ok?'#096342':'#963c06'
  if(!x.ok)flagged.push(Number(i)+1)
  }
  $('stats').textContent=(a.checking?'GPT đang kiểm tra câu '+a.index+'… ':'')+'Đã kiểm tra '+done+'/'+draft.questions.length+' câu. '+(a.issue?'Lỗi: '+a.issue:'')
  $('flags').replaceChildren()
  for(const n of flagged){
  const link=document.createElement('a')
- link.href='#item-'+(n-1);link.textContent='Xem lại câu '+n+' · '
+ link.href='#item-'+(n-1);link.onclick=()=>{$('item-'+(n-1)).open=true};link.textContent='Xem lại câu '+n+' · '
  $('flags').append(link)
  }
 }
@@ -62,8 +75,11 @@ function review(d){
  const v=++version;draft=d;$('course').value=d.subject||'';$('review').hidden=false;$('title').value=d.title
  $('questions').replaceChildren()
  d.questions.forEach((q,i)=>{
- const card=document.createElement('article')
- card.innerHTML='<b>Câu '+(i+1)+'</b>'
+ const card=document.createElement('details')
+ const head=document.createElement('summary')
+ head.textContent=(i+1)+'. '+q.question.slice(0,100)
+ card.append(head)
+ card.ontoggle=()=>{if(card.open)for(const x of $('questions').querySelectorAll('details[open]'))if(x!==card)x.open=false}
  function field(label,value,update,rows=2){
  const el=document.createElement('textarea');el.rows=rows;el.value=value;el.oninput=()=>update(el.value)
  el.setAttribute('aria-label',label);card.append(label,el)
@@ -78,7 +94,7 @@ function review(d){
  select.onchange=()=>{q.answers=[...select.selectedOptions].map(o=>o.index);q.answer=q.answers[0]}
  card.append('Giữ Ctrl để chọn nhiều đáp án. ')
  }else{select.selectedIndex=q.answer;select.onchange=()=>q.answer=select.selectedIndex}
- card.append('Đáp án đúng',select)
+ select.setAttribute('aria-label','Đáp án câu '+(i+1));card.append('Đáp án đúng',select)
  if(q.vi){field('Bản dịch',q.vi.question,x=>q.vi.question=x);q.vi.options.forEach((v,j)=>field('Dịch '+'ABCDEFGH'[j],v,x=>q.vi.options[j]=x,1))}
  field('Lời giải',q.explanation,x=>q.explanation=x,7)
  card.id='item-'+i

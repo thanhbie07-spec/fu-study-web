@@ -22,3 +22,13 @@ article{scroll-margin-top:130px}#clock{font-variant-numeric:tabular-nums;color:v
 .grid{display:grid;grid-template-columns:1fr 2fr;gap:12px}.grid label{min-width:0;font-weight:600}
 footer,.hint{font-size:14px;color:var(--muted)}#summary a,#flags a{display:inline-block;padding:6px}
 @media(max-width:600px){.grid{grid-template-columns:1fr}main{padding:12px}nav,#bar{font-size:14px}section,article{padding:14px}button{margin-bottom:4px}}
+
+#editor details{margin:10px 0}
+#questions details{background:white;border:1px solid var(--edge);scroll-margin-top:80px}
+#questions details.flagged{border-left:5px solid #b45309}
+#questions details[open] summary{margin-bottom:14px}
+#toolbar{background:white;position:sticky;top:0;padding:10px 0;z-index:1}
+#editor nav{margin-bottom:12px}
+#editor progress{accent-color:var(--blue)}
+#bar button,#toolbar button{padding:9px 12px}
+@media(max-width:600px){#toolbar{position:static}}

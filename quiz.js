@@ -120,7 +120,7 @@ function question(q,i){
 }
 function render(){
  clearInterval(timer)
- $('setup').hidden=true;$('editor').hidden=true;$('bar').hidden=!!session.finished
+ $('setup').hidden=true;$('editor').hidden=true;document.querySelectorAll('nav button').forEach(b=>b.hidden=true);$('bar').hidden=!!session.finished
  $('summary').hidden=!session.finished
  $('clock').textContent=''
  notice(session.title+(session.practice?' · Ôn từng câu':''))
