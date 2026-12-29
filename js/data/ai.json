@@ -13,6 +13,101 @@
         "answer": 0,
         "explanation": "Chọn một đỉnh bất kỳ làm gốc. Trong cây, mỗi đỉnh khác gốc có đúng một cạnh nối với đỉnh cha. Đếm như vậy, mỗi cạnh được tính đúng một lần.\n\nCó 9 − 1 = 8 đỉnh khác gốc, nên cây có 8 cạnh. Con số 9 là số đỉnh. Nếu thêm cạnh thứ 9, đồ thị đã liên thông sẽ xuất hiện chu trình, nên cả 9, 10 và 11 đều không thể là số cạnh của cây."
       }
+    ],
+    "subject": "MAD101"
+  },
+  {
+    "subject": "MAD101",
+    "title": "Đường đi và bậc của đỉnh",
+    "questions": [
+      {
+        "question": "Một đồ thị vô hướng có 7 cạnh. Tổng bậc của tất cả các đỉnh là bao nhiêu?",
+        "options": [
+          "7",
+          "12",
+          "14",
+          "21"
+        ],
+        "answer": 2,
+        "explanation": "Theo định lý bắt tay, mỗi cạnh đóng góp hai đơn vị vào tổng bậc. Với 7 cạnh, tổng bậc là 2 × 7 = 14. Kết quả 7 chỉ đếm mỗi cạnh một lần."
+      },
+      {
+        "question": "Đường đi đơn gồm 6 đỉnh liên tiếp có bao nhiêu cạnh?",
+        "options": [
+          "4",
+          "5",
+          "6",
+          "7"
+        ],
+        "answer": 1,
+        "explanation": "Đỉnh đầu tiên chưa cần cạnh nào. Mỗi đỉnh tiếp theo nối với đỉnh trước bằng một cạnh. Có 5 lần nối để đi qua 6 đỉnh nên kết quả là 5."
+      }
+    ]
+  },
+  {
+    "subject": "PRO192",
+    "title": "Java · Kiểu dữ liệu và biểu thức",
+    "questions": [
+      {
+        "question": "What does System.out.print(17 / 5) print in Java?",
+        "options": [
+          "3",
+          "3.4",
+          "4",
+          "2"
+        ],
+        "answer": 0,
+        "vi": {
+          "question": "Lệnh System.out.print(17 / 5) in ra gì trong Java?",
+          "options": [
+            "3",
+            "3.4",
+            "4",
+            "2"
+          ]
+        },
+        "explanation": "Cả hai toán hạng là số nguyên nên Java thực hiện phép chia nguyên và bỏ phần thập phân về phía 0. Vì 17 = 5 × 3 + 2 nên thương là 3. Giá trị 2 là số dư, còn 3.4 cần phép chia số thực."
+      },
+      {
+        "question": "Which Java expression evaluates to true?",
+        "options": [
+          "3 > 9",
+          "4 != 4",
+          "8 % 2 == 0",
+          "false && true"
+        ],
+        "answer": 2,
+        "vi": {
+          "question": "Biểu thức Java nào có giá trị true?",
+          "options": [
+            "3 > 9",
+            "4 != 4",
+            "8 % 2 == 0",
+            "false && true"
+          ]
+        },
+        "explanation": "Toán tử % trả về số dư. Chia 8 cho 2 dư 0 nên phép so sánh với 0 là đúng. 3 không lớn hơn 9, 4 bằng chính nó và phép AND có một vế sai sẽ cho kết quả sai."
+      },
+      {
+        "question": "Which type can hold a single UTF-16 code unit in Java using exactly 16 bits?",
+        "options": [
+          "byte",
+          "char",
+          "int",
+          "double"
+        ],
+        "answer": 1,
+        "vi": {
+          "question": "Kiểu nào lưu một đơn vị mã UTF-16 bằng đúng 16 bit trong Java?",
+          "options": [
+            "byte",
+            "char",
+            "int",
+            "double"
+          ]
+        },
+        "explanation": "Kiểu char là số nguyên không dấu 16 bit, biểu diễn một đơn vị mã UTF-16. Các kiểu byte, int và double lần lượt có độ rộng 8, 32 và 64 bit. Một ký tự Unicode có thể cần hai đơn vị mã."
+      }
     ]
   }
 ]

@@ -1,5 +1,5 @@
 /* FU Study V5.6 — Service Worker for Offline Study */
-const CACHE_NAME = 'fu-study-shell-v68';
+const CACHE_NAME = 'fu-study-shell-v69';
 const PRECACHE_URLS = [
   "./",
   "./assets/ocr/pdf.min.mjs",
@@ -16,6 +16,8 @@ const PRECACHE_URLS = [
   "./css/styles.css",
   "./index.html",
   "./ai.html",
+  "./quiz.css",
+  "./quiz.js",
   "./js/data/ai.json",
   "./js/app.js",
   "./js/components/dijkstraLab.js",

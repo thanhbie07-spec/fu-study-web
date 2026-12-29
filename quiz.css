@@ -1,0 +1,24 @@
+:root{--blue:#1745ad;--ink:#142b52;--edge:#d6e0f0;--light:#eef4ff;--muted:#506486;--green:#075b43;--red:#972e24}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f3f6fc;color:var(--ink);font:16px/1.55 system-ui}
+main{max-width:920px;margin:auto;padding:20px 16px 80px}
+section,article,header,#bar{padding:clamp(15px,3vw,28px);border-radius:18px;background:white;border:1px solid var(--edge);margin:16px 0}
+header{background:#133991;color:white}header small{color:#ffe0a2}header p{margin:0}
+h1,h2{line-height:1.35;margin:6px 0 14px}h1{font-size:clamp(24px,4vw,34px)}h2{font-size:20px}
+small,a,summary{color:var(--blue);font-weight:700}a{text-decoration:none}a:hover{text-decoration:underline}
+button,select,input,textarea{padding:11px;font:inherit;max-width:100%;min-width:0;border-radius:11px;border:1px solid #b6c7e0;background:white;color:inherit}
+select,textarea,input:not([type=checkbox]),article button{display:block;width:100%;margin:7px 0;text-align:left}
+button,summary{cursor:pointer}button:hover{border-color:var(--blue);background:var(--light)}button:disabled{opacity:.65;cursor:default}
+button.primary,#publish,#create{background:var(--blue);color:white;font-weight:650}
+:focus-visible{outline:3px solid #de8200;outline-offset:3px}
+button[aria-pressed=true]{border:2px solid var(--blue);background:var(--light)}
+button.ok{background:#dcf8ec;color:var(--green)}button.bad{background:#ffe6e3;color:var(--red)}
+details{margin-top:14px;padding:14px;background:var(--light);border-radius:12px}
+article,output,section,#notice{overflow-wrap:anywhere}article,output,button{white-space:pre-wrap}summary{list-style-position:inside}
+output{display:block;margin-top:10px}nav,#bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+#bar{position:sticky;top:0;padding:12px;box-shadow:0 5px 15px #152a5012;z-index:2}
+article{scroll-margin-top:130px}#clock{font-variant-numeric:tabular-nums;color:var(--red);font-weight:bold}
+.grid{display:grid;grid-template-columns:1fr 2fr;gap:12px}.grid label{min-width:0;font-weight:600}
+footer,.hint{font-size:14px;color:var(--muted)}#summary a,#flags a{display:inline-block;padding:6px}
+@media(max-width:600px){.grid{grid-template-columns:1fr}main{padding:12px}nav,#bar{font-size:14px}section,article{padding:14px}button{margin-bottom:4px}}
