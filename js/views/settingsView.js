@@ -29,12 +29,13 @@ export function renderSettingsView(
   const curation = bundle.curationReport;
   const ss = syncState || { status: 'signed_out', token: null, devices: [], deviceName: 'Trình duyệt hiện tại', autoSync: true, syncRevision: 0 };
   const ps = pwaState || { supported: false, online: true, installable: false, standalone: false, swStatus: 'idle', cachedCount: 0 };
+  const isLocalHost = typeof location !== 'undefined' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
 
   const syncCardHtml = `
     <section class="card card-pad" style="margin-bottom:16px;" id="v60-sync-card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
         <div>
-          <span class="status-pill pill-blue">V6.0 · Tài khoản &amp; Đồng bộ thiết bị</span>
+          <span class="status-pill pill-blue">Tài khoản &amp; Đồng bộ thiết bị</span>
           <h2 style="margin:6px 0 2px; font-size:18px; font-weight:800;">
             ${ss.token ? `Đã đăng nhập: ${escapeHtml(ss.user?.displayName || ss.user?.username || '')}` : 'Đăng nhập để đồng bộ đa thiết bị'}
           </h2>
@@ -49,6 +50,7 @@ export function renderSettingsView(
       </div>
       ${ss.lastError ? `<div class="plan-alert-box" style="margin-bottom:10px; border-color:var(--danger); color:var(--danger); background:var(--danger-bg);">${escapeHtml(ss.lastError)}</div>` : ''}
 
+      ${!isLocalHost && !ss.token ? `<details style="margin-bottom:10px; font-size:13px;"><summary style="cursor:pointer; font-weight:700;">Đăng nhập máy chủ cục bộ (serve.py)</summary><div style="margin-top:10px;">` : ''}
       ${ss.token ? `
         <div class="grid-2" style="gap:10px; margin-bottom:10px;">
           <div>
@@ -96,6 +98,7 @@ export function renderSettingsView(
           <button type="button" id="btn-auth-register" class="btn btn-blue btn-sm">Tạo tài khoản mới</button>
         </div>
       `}
+      ${!isLocalHost && !ss.token ? `</div></details>` : ''}
 
       <details style="margin-top:12px; font-size:13px;">
         <summary style="cursor:pointer; font-weight:700;">Gói đồng bộ gộp 2 thiết bị (không cần máy chủ · hỗ trợ mã hóa AES-GCM)</summary>
@@ -119,7 +122,7 @@ export function renderSettingsView(
     <section class="card card-pad" style="margin-bottom:16px;" id="v56-pwa-card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <div>
-          <span class="status-pill pill-blue">V5.6 · Ứng dụng &amp; Ngoại tuyến (PWA)</span>
+          <span class="status-pill pill-blue">Ứng dụng &amp; Ngoại tuyến (PWA)</span>
           <h2 style="margin:6px 0 2px; font-size:18px; font-weight:800;">Cài đặt ứng dụng &amp; Học không cần mạng</h2>
           <p style="margin:0; font-size:13px; color:var(--text-muted);">
             Trạng thái mạng: <strong>${ps.online ? 'Trực tuyến' : 'Ngoại tuyến'}</strong> ·
@@ -136,12 +139,14 @@ export function renderSettingsView(
   `;
 
   root.innerHTML = `
-    ${syncCardHtml}
-    ${pwaCardHtml}
+    <section class="card card-pad" style="margin-bottom:16px;">
+      <h1 style="margin:0 0 4px; font-size:21px; font-weight:800;">Cài đặt</h1>
+      <p style="margin:0; font-size:13px; color:var(--text-muted);">Tùy chỉnh giao diện, sao lưu tiến độ học tập, bộ nhớ ngoại tuyến và đồng bộ thiết bị.</p>
+    </section>
 
     <section class="grid-2" style="margin-bottom:16px;">
       <div class="card card-pad">
-        <h1 style="margin:0 0 6px; font-size:20px; font-weight:800;">Giao diện &amp; Hiển thị</h1>
+        <h2 style="margin:0 0 6px; font-size:18px; font-weight:800;">Giao diện &amp; Hiển thị</h2>
         <p style="margin:0 0 14px; font-size:13px; color:var(--text-muted);">Chuyển đổi giữa giao diện Sáng và giao diện Tối cho toàn bộ các môn học.</p>
         <button type="button" id="btn-settings-theme" class="btn btn-blue btn-sm">
           ${isDark ? '☀ Chuyển sang giao diện sáng' : '☾ Chuyển sang giao diện tối'}
@@ -159,7 +164,7 @@ export function renderSettingsView(
             Chọn tệp JSON để khôi phục
             <input id="input-import-json" type="file" accept=".json,application/json" style="display:none;" />
           </label>
-          <button type="button" id="btn-reset-v2" class="btn btn-danger-soft btn-sm">Xóa dữ liệu học tập mới</button>
+          <button type="button" id="btn-reset-v2" class="btn btn-danger-soft btn-sm">Xóa toàn bộ dữ liệu học tập</button>
         </div>
         <div id="restore-point" style="margin-top:10px" hidden>
           <button id="undo-import" type="button" class="btn btn-outline btn-sm">Xem bản trước khi nhập</button>
@@ -169,6 +174,9 @@ export function renderSettingsView(
         <div id="import-preview-box" class="is-hidden" style="margin-top:12px; padding:12px; border-radius:10px; border:1px solid var(--border); background:var(--surface-alt); font-size:13px;"></div>
       </div>
     </section>
+
+    ${pwaCardHtml}
+    ${syncCardHtml}
 
     ${
       curation

@@ -8,8 +8,14 @@
 </head>
 <body>
 <main>
-<nav><a href="./" id="home">← FU Study</a><a id="studioLink" href="http://127.0.0.1:18763/ai.html" target="_blank" rel="noopener noreferrer">Tạo đề trên máy ↗</a></nav>
-<header><small>FU STUDY　/　THƯ VIỆN ĐỀ</small><h1>Luyện đề & lời giải AI</h1><p>Chọn môn, làm bài theo nhịp của bạn và xem giải thích từng câu sau khi nộp.</p></header>
+<nav>
+  <a href="./" id="home">← FU Study</a>
+  <div class="nav-right">
+    <a id="studioLink" class="nav-subtle" href="http://127.0.0.1:18763/ai.html" target="_blank" rel="noopener noreferrer" title="Chỉ hoạt động khi đã chạy Studio/Tao-de.cmd trên máy Windows">Tạo đề trên máy ↗</a>
+    <button type="button" id="themeToggle" aria-pressed="false">☾ Giao diện tối</button>
+  </div>
+</nav>
+<header><small>FU STUDY　/　THƯ VIỆN ĐỀ</small><h1>Luyện đề &amp; lời giải AI</h1><p>Chọn môn, làm bài theo nhịp của bạn và xem giải thích từng câu sau khi nộp.</p></header>
 <div id="editor"></div>
 <section id="setup" hidden>
 <h2>Thiết lập bài làm</h2>
@@ -24,7 +30,10 @@
 <button class="primary" id="start">Bắt đầu làm bài</button> <button id="practice">Ôn từng câu</button>
 </section>
 <div role="status" id="notice">Đang tải thư viện…</div>
-<div id="bar" hidden><strong id="score"></strong><span id="clock"></span><button id="submit" class="primary">Nộp bài</button></div>
+<div id="bar" hidden>
+  <div class="bar-left"><button type="button" id="exitQuiz">← Đổi đề</button><strong id="score"></strong></div>
+  <div class="bar-right"><span id="clock"></span><button id="submit" class="primary">Nộp bài</button></div>
+</div>
 <section hidden id="summary" tabindex="-1"></section>
 <div id="list"></div>
 <footer>Lời giải có hỗ trợ từ AI. Kiểm tra lại với giáo trình nếu có nghi ngờ.</footer>

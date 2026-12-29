@@ -62,18 +62,34 @@ async function showPublishedExams(root) {
         link.append(label, action);
         card.append(link);
       }
-      const create=document.createElement('a');
-      create.href='http://127.0.0.1:18763/ai.html?subject='+encodeURIComponent(code);
-      create.textContent='+ Tạo đề AI cho '+code;
-      create.target='_blank';
-      create.rel='noopener noreferrer';
-      card.append(create);
+      const actionsWrap = document.createElement('div');
+      actionsWrap.className = 'published-course-actions';
       const slot = slots.find(b=>b.dataset.courseSlot.toUpperCase()===code);
       if (slot) {
         slot.className = 'btn btn-outline btn-sm';
         slot.textContent = '+ Nhập thêm tài liệu cho '+code;
-        card.append(slot);
+        actionsWrap.append(slot);
+      } else {
+        const importBtn = document.createElement('button');
+        importBtn.type = 'button';
+        importBtn.className = 'btn btn-outline btn-sm';
+        importBtn.textContent = '+ Nhập thêm tài liệu cho '+code;
+        importBtn.addEventListener('click', () => {
+          const sel = root.querySelector('#course-code');
+          if (sel) {
+            if (![...sel.options].some(o => o.value.toUpperCase() === code)) {
+              sel.add(new Option(code, code));
+            }
+            sel.value = code;
+            root.querySelector('#course-target').hidden = false;
+            sel.dispatchEvent(new Event('change'));
+            sel.focus({preventScroll:true});
+          }
+          root.querySelector('#auto-import-section')?.scrollIntoView({block:'start'});
+        });
+        actionsWrap.append(importBtn);
       }
+      card.append(actionsWrap);
       grid.append(card);
     }
     const pending = root.querySelector('.course-slots');
@@ -146,7 +162,6 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
                 ${hasDraft ? '<span class="status-pill pill-amber">Có bản nháp</span>' : ''}
                 ${sub.needsFix ? `<span class="status-pill pill-red">Cần sửa dữ liệu (${sub.validationIssues?.length || 1} lỗi)</span>` : ''}
               </div>
-              <a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="http://127.0.0.1:18763/ai.html?subject=${encodeURIComponent(sub.code)}">+ Tạo đề AI</a>
               <h2 style="margin:4px 0 2px; font-size:18px; font-weight:800;">${escapeHtml(sub.name)}</h2>
               <div style="font-size:12.5px; color:var(--text-muted);">${escapeHtml(activeMod.moduleName)}</div>
             </div>
@@ -239,9 +254,10 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
     </section>
 
     <section id="published-exams" class="card card-pad course-waiting" aria-labelledby="exam-library-title">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><h2 id="exam-library-title">Đề thi theo môn</h2><a class="btn btn-primary btn-sm" href="http://127.0.0.1:18763/ai.html" target="_blank" rel="noopener noreferrer">+ Tạo đề AI theo môn</a></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><h2 id="exam-library-title">Đề thi theo môn</h2><a class="btn btn-primary btn-sm" href="./ai.html">Mở thư viện luyện đề AI →</a></div>
       <p role="status">Đang tải đề thi…</p>
       <div class="exam-subjects"></div>
+      <p class="studio-local-note" style="margin:12px 0 0; font-size:12px; color:var(--text-muted);">Chủ dự án chạy Studio cục bộ? <a id="studio-local-link" href="http://127.0.0.1:18763/ai.html" target="_blank" rel="noopener noreferrer">Mở Studio trên máy (127.0.0.1:18763) ↗</a></p>
     </section>
     ${draftsSectionHtml}
     ${pending.length ? `<section class="card card-pad course-waiting" aria-labelledby="pending-title">
@@ -255,9 +271,7 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
     </section>` : ''}
 
 
-    <section class="grid-2" style="margin-bottom:18px;">
-      ${subjectCardsHtml}
-    </section>
+    ${subjects.length ? `<section class="grid-2" style="margin-bottom:18px;">${subjectCardsHtml}</section>` : ''}
 
     <section class="card card-pad">
       <h2 style="margin:0 0 4px; font-size:18px; font-weight:800;">Nhập gói môn học</h2>
@@ -279,14 +293,13 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
       <details style="margin-top:14px; font-size:13px; color:var(--text-muted);">
         <summary style="cursor:pointer; font-weight:700; color:var(--text);">Hướng dẫn nhanh cấu trúc tệp JSON môn học</summary>
         <div style="margin-top:8px; line-height:1.6;">
-          Tệp JSON gồm <code>subject</code> (<code>id</code>, <code>code</code>, <code>name</code>, <code>version</code>) và mảng <code>modules</code>. Mỗi học phần khai báo <code>id</code>, <code>code</code>, <code>name</code>, <code>topics</code>, <code>questions</code> (<code>id</code>, <code>topic</code>, <code>question</code>, <code>options</code>, <code>answer</code>, <code>explanation</code>), và tùy chọn <code>lessons</code>, <code>flashcards</code>, <code>examConfigs</code>. Nội dung nhập được thoát ký tự HTML an toàn trước khi hiển thị. Xem chi tiết tại <code>study/SUBJECT_AUTHORING_GUIDE.md</code>.
+          Tệp JSON gồm <code>subject</code> (<code>id</code>, <code>code</code>, <code>name</code>, <code>version</code>) và mảng <code>modules</code>. Mỗi học phần khai báo <code>id</code>, <code>code</code>, <code>name</code>, <code>topics</code>, <code>questions</code> (<code>id</code>, <code>topic</code>, <code>question</code>, <code>options</code>, <code>answer</code>, <code>explanation</code>), và tùy chọn <code>lessons</code>, <code>flashcards</code>, <code>examConfigs</code>. Nội dung nhập được thoát ký tự HTML an toàn trước khi hiển thị.
         </div>
       </details>
     </section>
 
     <section class="card card-pad" style="margin-top:18px;" id="auto-import-section">
       <span class="status-pill pill-blue">Nhập đề tự động</span>
-      <a id="create-ai-course" href="http://127.0.0.1:18763/ai.html" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Tạo đề AI và đăng theo môn ↗</a>
       <div id="course-target" hidden>
         <label for="course-code">Môn nhận tài liệu</label>
         <select id="course-code" class="input-ctrl">
@@ -309,22 +322,30 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
 
       <div class="grid-2" style="gap:10px; margin-bottom:10px;">
         <div>
-          <label for="auto-import-raw-text" class="studio-label">Dán văn bản đề thi / kết quả OCR (tùy chọn)</label>
-          <div style="margin:8px 0">
-            <label class="btn btn-outline btn-sm" for="ocr-pages">Đọc ảnh hoặc PDF scan</label>
-            <label for="ocr-range" style="display:block;margin-top:8px">Trang PDF cần đọc</label>
-            <input id="ocr-range" class="input-ctrl" placeholder="Ví dụ 2-4, 7 · Để trống đọc tất cả" style="width:100%">
-            <label for="ocr-turn">Xoay trước khi đọc</label>
-            <select id="ocr-turn" class="input-ctrl" style="width:100%;margin:4px 0 8px">
-              <option value="0">Giữ nguyên</option>
-              <option value="-90">90° sang trái</option>
-              <option value="90">90° sang phải</option>
-              <option value="180">180°</option>
-            </select>
-            <button type="button" class="btn btn-outline btn-sm" id="ocr-stop" hidden>Dừng sau trang này</button>
-            <input id="ocr-pages" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" multiple style="display:block;width:100%;margin:8px 0">
-            <small id="ocr-status" role="status">Nhận diện chữ in Anh và Việt trên thiết bị. Hạn chế với chữ viết tay, biểu thức toán phức tạp và đồ thị — luôn đối chiếu bản gốc trước khi phân tích.</small>
+          <div style="margin:0 0 10px; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--surface-alt);">
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px;">
+              <label class="btn btn-outline btn-sm" for="ocr-pages" style="cursor:pointer;">Đọc ảnh hoặc PDF scan</label>
+              <input id="ocr-pages" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" multiple style="display:none;">
+              <button type="button" class="btn btn-outline btn-sm" id="ocr-stop" hidden>Dừng sau trang này</button>
+            </div>
+            <div class="grid-2" style="gap:8px; margin-bottom:6px;">
+              <div>
+                <label for="ocr-range" class="studio-label">Trang PDF cần đọc</label>
+                <input id="ocr-range" class="input-ctrl" placeholder="VD: 2-4, 7 · Trống = tất cả" style="width:100%;">
+              </div>
+              <div>
+                <label for="ocr-turn" class="studio-label">Xoay trước khi đọc</label>
+                <select id="ocr-turn" class="input-ctrl" style="width:100%;">
+                  <option value="0">Giữ nguyên</option>
+                  <option value="-90">90° sang trái</option>
+                  <option value="90">90° sang phải</option>
+                  <option value="180">180°</option>
+                </select>
+              </div>
+            </div>
+            <small id="ocr-status" role="status" style="display:block; line-height:1.45;">Nhận diện chữ in Anh và Việt trên thiết bị. Hạn chế với chữ viết tay, biểu thức toán phức tạp và đồ thị — luôn đối chiếu bản gốc trước khi phân tích.</small>
           </div>
+          <label for="auto-import-raw-text" class="studio-label">Dán văn bản đề thi / kết quả OCR (tùy chọn)</label>
           <details id="ocr-review" hidden style="margin-bottom:10px">
             <summary style="cursor:pointer">Đối chiếu bản gốc và công thức</summary>
             <select aria-label="Trang cần đối chiếu" id="ocr-source" class="input-ctrl" style="width:100%;margin:8px 0"></select>
@@ -618,9 +639,10 @@ export function renderSubjectsView(root, { workspace, catalog, activeExam, actio
   target.hidden = !pending.length;
   function useCourse() {
     const code = courseCode.value;
-    const studio = root.querySelector('#create-ai-course');
-    studio.href = 'http://127.0.0.1:18763/ai.html?subject='+encodeURIComponent(code);
-    studio.textContent = code ? 'Tạo đề AI cho '+code+' ↗' : 'Tạo đề AI và đăng theo môn ↗';
+    const studio = root.querySelector('#studio-local-link');
+    if (studio) {
+      studio.href = 'http://127.0.0.1:18763/ai.html' + (code ? '?subject=' + encodeURIComponent(code) : '');
+    }
     const dest = root.querySelector('#auto-import-dest');
     if (dest) {
       dest.value = 'new_subject';

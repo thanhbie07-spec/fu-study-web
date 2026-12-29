@@ -94,7 +94,7 @@ export function renderPlannerView(root, { progress, bundle = DEFAULT_MAD101_BUND
     <section class="card card-pad plan-smart-hero" style="margin-bottom:16px;">
       <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
         <div style="min-width:220px; flex:1;">
-          <span class="status-pill pill-blue">V5.4 · Lịch ôn thi thông minh</span>
+          <span class="status-pill pill-blue">Lịch ôn thi thông minh</span>
           <h1 style="margin:6px 0 4px; font-size:21px; font-weight:800;">Phiên ôn thông minh hôm nay</h1>
           <p style="margin:0; font-size:13px; color:var(--text-muted);">
             Tự động ghép câu sai quá hạn, chuyên đề giảm trí nhớ và câu mới theo tỉ lệ độ khó 30/40/30.

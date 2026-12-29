@@ -533,7 +533,8 @@ export function buildMultiDaySchedule(
       capacity, bundle.allQuestions.length,
       isMockExamDay ? Math.max(baseDailyQs, 15) : baseDailyQs
     );
-    const plannedMinutes = minutes;
+    const rawEst = Math.max(1, Math.round((plannedQuestions * secondsPerQuestion) / 60) + (lessonTopic ? 10 : 0));
+    const plannedMinutes = plannedQuestions < baseDailyQs ? Math.min(minutes, rawEst) : minutes;
 
     days.push({
       dayNumber: i + 1,

@@ -222,6 +222,12 @@ function updateHeaderUI(state, bundle) {
       btn.classList.toggle('is-hidden', !navRules[target]);
     }
   });
+  let navNum = 1;
+  document.querySelectorAll('.sidebar-nav .side-link').forEach(btn => {
+    if (btn.classList.contains('is-hidden')) return;
+    const code = btn.querySelector('.side-code');
+    if (code) code.textContent = String(navNum++).padStart(2, '0');
+  });
 
   updateSubjectSwitcherUI(state, bundle);
 

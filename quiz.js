@@ -1,6 +1,8 @@
 const $=id=>document.getElementById(id)
 const local=location.origin==='http://127.0.0.1:18763'
 const key='fu-study-quiz-session-v2'
+const themeKey='fu-study-quiz-theme'
+const appStateKey='fu_study_v3_state'
 const letters='ABCDEFGH'
 const asList=v=>v===undefined?[]:Array.isArray(v)?v:[v]
 const correct=q=>q.answers||[q.answer]
@@ -8,6 +10,58 @@ const match=(q,v)=>correct(q).join(',')===asList(v).join(',')
 const add=(root,tag,text)=>{const el=document.createElement(tag);el.textContent=text;root.append(el);return el}
 const notice=t=>$('notice').textContent=t
 let data=[],session,timer
+
+function readTheme(){
+ try{
+  const ws=JSON.parse(localStorage.getItem(appStateKey)||'null')
+  if(ws?.preferences?.theme==='dark'||ws?.preferences?.theme==='light')return ws.preferences.theme
+ }catch{}
+ try{return localStorage.getItem(themeKey)==='dark'?'dark':'light'}catch{return 'light'}
+}
+function applyTheme(theme){
+ const t=theme==='dark'?'dark':'light'
+ document.documentElement.dataset.theme=t
+ const btn=$('themeToggle')
+ if(btn){
+  btn.textContent=t==='dark'?'☀ Giao diện sáng':'☾ Giao diện tối'
+  btn.setAttribute('aria-pressed',String(t==='dark'))
+ }
+}
+applyTheme(readTheme())
+$('themeToggle')?.addEventListener('click',()=>{
+ const next=document.documentElement.dataset.theme==='dark'?'light':'dark'
+ applyTheme(next)
+ try{localStorage.setItem(themeKey,next)}catch{}
+ try{
+  const ws=JSON.parse(localStorage.getItem(appStateKey)||'null')
+  if(ws&&typeof ws==='object'){
+   ws.preferences={...(ws.preferences||{}),theme:next}
+   localStorage.setItem(appStateKey,JSON.stringify(ws))
+  }
+ }catch{}
+})
+
+function isCodeLine(line){
+ return /[{};]|^\s*(class|public|private|protected|import|interface|abstract|int|double|float|String|Map<|TreeMap<|FileWriter|System\.out)\b/.test(line)
+}
+function renderPrompt(container,text,tag='h2'){
+ const lines=String(text||'').split('\n')
+ const codeStart=lines.findIndex((ln,idx)=>idx>0&&isCodeLine(ln))
+ if(codeStart>0){
+  const headText=lines.slice(0,codeStart).join('\n').trim()
+  const codeText=lines.slice(codeStart).join('\n').trimEnd()
+  if(headText)add(container,tag,headText)
+  const pre=document.createElement('pre')
+  pre.className='code-block'
+  const code=document.createElement('code')
+  code.textContent=codeText
+  pre.append(code)
+  container.append(pre)
+ }else{
+  add(container,tag,text)
+ }
+}
+
 const current=()=>data[Number($('sets').value)]
 function fillSets(){
  const sets=$('sets')
@@ -26,14 +80,18 @@ function resetCount(){
 function persist(){
  try{localStorage.setItem(key,JSON.stringify(session))}catch{notice('Không lưu được phiên trên thiết bị. Hãy giữ trang mở khi làm bài.')}
 }
-function start(practice){
- for(const id of ['count','minutes'])if(!$(id).reportValidity())return
- const list=[...pool()]
- if($('shuffle').checked)for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}
- const minutes=Number($('minutes').value)
- session={questions:list.slice(0,Number($('count').value)),title:current()?.title||$('subject').value,answers:{},practice,deadline:minutes&&!practice?Date.now()+minutes*60000:0}
+function start(practice,overrideQuestions,overrideTitle){
+ if(!overrideQuestions){
+  for(const id of ['count','minutes'])if(!$(id).reportValidity())return
+ }
+ const list=overrideQuestions?[...overrideQuestions]:[...pool()]
+ if(!overrideQuestions&&$('shuffle').checked)for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}
+ const minutes=overrideQuestions?0:Number($('minutes').value)
+ const title=overrideTitle||($('sets').value==='all'?$('subject').value+' · Tổng hợp':current()?.title||$('subject').value)
+ const count=overrideQuestions?list.length:Number($('count').value)
+ session={questions:list.slice(0,count),title,answers:{},checked:{},openVi:{},practice,deadline:minutes&&!practice?Date.now()+minutes*60000:0}
  persist();render()
- $('bar').scrollIntoView()
+ $('bar').scrollIntoView({block:'start'})
 }
 function update(){
  const {answers,questions}=session
@@ -41,7 +99,7 @@ function update(){
  $('score').textContent='Đã làm '+total+'/'+questions.length
 }
 function tick(){
- if(!session.deadline||session.finished)return
+ if(!session?.deadline||session.finished)return
  const seconds=Math.ceil((session.deadline-Date.now())/1000)
  if(seconds<=0){finish(true);return}
  $('clock').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
@@ -49,11 +107,23 @@ function tick(){
 function finish(expired){
  if(session.finished)return
  session.finished=true;session.expired=expired
- persist();render();$('summary').focus();$('summary').scrollIntoView()
+ persist();render();$('summary').focus();$('summary').scrollIntoView({block:'start'})
+}
+function backToSetup(){
+ clearInterval(timer)
+ session=null
+ try{localStorage.removeItem(key)}catch{}
+ $('bar').hidden=true
+ $('summary').hidden=true
+ $('list').replaceChildren()
+ $('setup').hidden=false
+ document.querySelectorAll('nav button:not(#themeToggle)').forEach(b=>b.hidden=false)
+ notice('')
 }
 function showSummary(){
  const {answers,questions,expired}=session
  const wrong=questions.map((q,i)=>!match(q,answers[i])?i:-1).filter(i=>i>=0)
+ const wrongSet=new Set(wrong)
  const good=questions.length-wrong.length
  const summary=$('summary')
  summary.replaceChildren()
@@ -63,64 +133,117 @@ function showSummary(){
  add(summary,'p','Sai '+(wrong.length-skipped)+' · Bỏ trống '+skipped)
  for(const i of wrong)add(summary,'a','Câu '+(i+1)).href='#q-'+i
  add(summary,'p','Xem lời giải chi tiết bên dưới.')
- const reset=add(summary,'button','Chọn đề khác')
- reset.onclick=()=>{try{localStorage.removeItem(key)}catch{}location.reload()}
- if(wrong.length)add(summary,'button','Làm lại câu sai').onclick=()=>{
- session={title:session.title,questions:wrong.map(i=>questions[i]),answers:{},practice:true,deadline:0}
- persist();render();$('bar').scrollIntoView()
+ const actions=document.createElement('div')
+ actions.className='summary-actions'
+ if(wrong.length&&wrong.length<questions.length){
+  const allBtn=add(actions,'button','Tất cả ('+questions.length+')')
+  allBtn.className='active-filter'
+  const wrongBtn=add(actions,'button','Chỉ câu sai ('+wrong.length+')')
+  const applyFilter=onlyWrong=>{
+   allBtn.classList.toggle('active-filter',!onlyWrong)
+   wrongBtn.classList.toggle('active-filter',onlyWrong)
+   questions.forEach((_,i)=>{const el=$('q-'+i);if(el)el.hidden=onlyWrong&&!wrongSet.has(i)})
+  }
+  allBtn.onclick=()=>applyFilter(false)
+  wrongBtn.onclick=()=>applyFilter(true)
  }
+ if(wrong.length){
+  const retryWrong=add(actions,'button','Làm lại câu sai')
+  retryWrong.onclick=()=>start(true,wrong.map(i=>questions[i]),session.title+' · Câu sai')
+ }
+ const retryAll=add(actions,'button','Làm lại đề này')
+ retryAll.onclick=()=>start(session.practice,questions,session.title)
+ const reset=add(actions,'button','Chọn đề khác')
+ reset.onclick=backToSetup
+ summary.append(actions)
 }
 function question(q,i){
  const card=add($('list'),'article','')
  card.id='q-'+i
  add(card,'small','CÂU '+(i+1))
- add(card,'h2',q.question)
+ renderPrompt(card,q.question,'h2')
  if(q.answers)add(card,'small','Chọn '+q.answers.length+' đáp án')
+ const isMulti=Boolean(q.answers)
  const buttons=q.options.map((v,j)=>{
- const b=add(card,'button',letters[j]+'.  '+v)
- b.disabled=!!session.finished
- b.onclick=()=>{
- if(session.deadline&&Date.now()>=session.deadline)return finish(true)
- if(q.answers){
- const selected=new Set(asList(session.answers[i]))
- if(selected.has(j))selected.delete(j)
- else selected.add(j)
- if(selected.size)session.answers[i]=[...selected].sort((a,b)=>a-b)
- else delete session.answers[i]
- }else session.answers[i]=j
- persist();update();paint()
- }
- return b
+  const b=add(card,'button',letters[j]+'.  '+v)
+  b.disabled=!!session.finished
+  b.onclick=()=>{
+   if(session.deadline&&Date.now()>=session.deadline)return finish(true)
+   if(isMulti){
+    if(session.practice&&session.checked?.[i])return
+    const selected=new Set(asList(session.answers[i]))
+    if(selected.has(j))selected.delete(j)
+    else selected.add(j)
+    if(selected.size)session.answers[i]=[...selected].sort((a,b)=>a-b)
+    else delete session.answers[i]
+   }else session.answers[i]=j
+   persist();update();paint()
+  }
+  return b
  })
+ let checkBtn=null
+ if(isMulti&&session.practice&&!session.finished){
+  checkBtn=add(card,'button','Kiểm tra đáp án')
+  checkBtn.className='check-multi'
+  checkBtn.onclick=()=>{
+   session.checked=session.checked||{}
+   session.checked[i]=true
+   persist();paint()
+  }
+ }
  if(q.vi){
- const t=add(card,'details','')
- add(t,'summary','Bản dịch tiếng Việt')
- add(t,'strong',q.vi.question)
- q.vi.options.forEach((v,j)=>add(t,'div',letters[j]+'. '+v))
+  const t=add(card,'details','')
+  t.open=Boolean(session.openVi?.[i])
+  t.addEventListener('toggle',()=>{
+   session.openVi=session.openVi||{}
+   session.openVi[i]=t.open
+   persist()
+  })
+  add(t,'summary','Bản dịch tiếng Việt')
+  renderPrompt(t,q.vi.question,'strong')
+  q.vi.options.forEach((v,j)=>add(t,'div',letters[j]+'. '+v))
  }
  const output=add(card,'output','')
  const solution=add(card,'details','')
  function paint(){
- const answer=session.answers[i]
- const reveal=session.finished||(session.practice&&answer!==undefined)
- buttons.forEach((b,j)=>{
- b.setAttribute('aria-pressed',String(asList(answer).includes(j)))
- b.className=reveal?(correct(q).includes(j)?'ok':asList(answer).includes(j)?'bad':''):''
- })
- solution.hidden=!reveal&&!session.practice
- if(!solution.hidden&&!solution.children.length){
- add(solution,'summary','AI lời giải')
- add(solution,'strong','Đáp án '+correct(q).map(k=>letters[k]+' · '+q.options[k]).join(' / '))
- add(solution,'div',q.explanation)
- solution.open=!!session.finished
- }
- output.textContent=reveal?(answer===undefined?'Bỏ trống':match(q,answer)?'Chính xác!':'Bạn chọn '+asList(answer).map(k=>letters[k]).join(', ')+' · Chưa đúng'):''
+  const answer=session.answers[i]
+  const reveal=session.finished||(session.practice&&(isMulti?Boolean(session.checked?.[i]):answer!==undefined))
+  buttons.forEach((b,j)=>{
+   const picked=asList(answer).includes(j)
+   const isOk=correct(q).includes(j)
+   b.setAttribute('aria-pressed',String(picked))
+   b.className=reveal?(isOk?'ok':picked?'bad':''):''
+   if(reveal&&isMulti&&isOk&&!picked){
+    b.textContent=letters[j]+'.  '+q.options[j]+'  (✓ đáp án đúng)'
+   }else{
+    b.textContent=letters[j]+'.  '+q.options[j]
+   }
+  })
+  if(checkBtn){
+   const countPicked=asList(answer).length
+   checkBtn.hidden=reveal
+   checkBtn.disabled=countPicked===0
+   checkBtn.textContent=countPicked>0?'Kiểm tra đáp án ('+countPicked+'/'+q.answers.length+' đã chọn)':'Kiểm tra đáp án'
+  }
+  solution.hidden=!reveal
+  if(!solution.hidden&&!solution.children.length){
+   add(solution,'summary','AI lời giải')
+   add(solution,'strong','Đáp án '+correct(q).map(k=>letters[k]+' · '+q.options[k]).join(' / '))
+   add(solution,'div',q.explanation)
+   solution.open=!!session.finished||(session.practice&&!match(q,answer))
+  }
+  output.textContent=reveal?(answer===undefined?'Bỏ trống':match(q,answer)?'Chính xác!':'Bạn chọn '+asList(answer).map(k=>letters[k]).join(', ')+' · Chưa đúng'):''
  }
  paint()
 }
 function render(){
  clearInterval(timer)
- $('setup').hidden=true;$('editor').hidden=true;document.querySelectorAll('nav button').forEach(b=>b.hidden=true);$('bar').hidden=!!session.finished
+ session.checked=session.checked||{}
+ session.openVi=session.openVi||{}
+ $('setup').hidden=true
+ $('editor').hidden=true
+ document.querySelectorAll('nav button:not(#themeToggle)').forEach(b=>b.hidden=true)
+ $('bar').hidden=!!session.finished
  $('summary').hidden=!session.finished
  $('clock').textContent=''
  notice(session.title+(session.practice?' · Ôn từng câu':''))
@@ -134,6 +257,11 @@ $('submit').onclick=()=>{
  const left=session.questions.length-Object.keys(session.answers).length
  if(!left||confirm('Còn '+left+' câu chưa trả lời. Nộp bài ngay?'))finish(false)
 }
+$('exitQuiz').onclick=()=>{
+ const answered=Object.keys(session?.answers||{}).length
+ if(answered&&!confirm('Thoát bài đang làm? Tiến độ hiện tại sẽ bị xóa.'))return
+ backToSetup()
+}
 $('start').onclick=()=>start(false)
 $('practice').onclick=()=>start(true)
 $('subject').onchange=fillSets
@@ -141,8 +269,8 @@ $('sets').onchange=resetCount
 document.addEventListener('visibilitychange',()=>{if(session)tick()})
 async function init(){
  if(local){
- $('studioLink').hidden=true
- import('./editor.js').catch(e=>{ $('editor').textContent='Không mở được Studio. '+e.message })
+  $('studioLink').hidden=true
+  import('./editor.js').catch(e=>{ $('editor').textContent='Không mở được Studio. '+e.message })
  }
  const response=await fetch('./js/data/ai.json',{cache:'no-cache'})
  data=await response.json()
@@ -150,21 +278,23 @@ async function init(){
  data=data.filter((d,i)=>d.questions?.length&&data.findIndex(x=>x.id&&x.id===d.id)===i||(!d.id&&d.questions?.length))
  for(const d of data)d.subject ||= d.title.match(/^[A-Z]{2,}\d{2,}/)?.[0]||'Khác'
  for(const subject of new Set(data.map(d=>d.subject)))$('subject').add(new Option(subject,subject))
- if(data.length){
- const selected=new URLSearchParams(location.search).get('quiz')
  const params=new URLSearchParams(location.search)
- const index=data.findIndex(d=>selected ? d.id===selected : d.title===params.get('title') && d.subject.toUpperCase()===params.get('course'))
- if(index>=0)$('subject').value=data[index].subject
- fillSets()
- if(index>=0){$('sets').value=index;resetCount();$('editor').hidden=true}
- $('setup').hidden=false;notice('')
+ const selected=params.get('quiz')
+ const explicitQuiz=Boolean(selected||(params.get('title')&&params.get('course')))
+ if(data.length){
+  const index=data.findIndex(d=>selected ? d.id===selected : d.title===params.get('title') && d.subject.toUpperCase()===params.get('course'))
+  if(index>=0)$('subject').value=data[index].subject
+  fillSets()
+  if(index>=0){$('sets').value=index;resetCount();$('editor').hidden=true}
+  $('setup').hidden=false;notice('')
  }else notice('Chưa có đề.')
  let saved
  try{saved=JSON.parse(localStorage.getItem(key))}catch{}
  if(saved?.questions?.length){
- if(!saved.finished&&saved.deadline&&saved.deadline<=Date.now()){session=saved;finish(true);return}
- const back=add($('notice'),'button',(saved.finished?'Xem kết quả':'Tiếp tục')+' · '+saved.title)
- back.onclick=()=>{session=saved;render()}
+  const expired=!saved.finished&&saved.deadline&&saved.deadline<=Date.now()
+  if(expired&&!explicitQuiz){session=saved;finish(true);return}
+  const back=add($('notice'),'button',(saved.finished||expired?'Xem kết quả':'Tiếp tục')+' · '+saved.title)
+  back.onclick=()=>{session=saved;if(expired)finish(true);else render()}
  }
 }
 init().catch(e=>notice('Không tải được thư viện. Hãy thử tải lại. '+e.message))

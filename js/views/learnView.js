@@ -92,52 +92,45 @@ export function renderLearnView(root, { progress, selectedTopic, bundle = DEFAUL
           </div>
         </div>
 
-        <section style="margin-top: 16px;">
-          <h2 style="font-size: 15px; font-weight: 800; margin: 0 0 8px;">1. Mục tiêu cần đạt</h2>
-          <ul style="margin: 0; padding-left: 20px; font-size: 14px; color: var(--text);">
-            ${(lesson.objectives || []).map(o => `<li style="margin-bottom: 4px;">${renderSafeText(o, trusted)}</li>`).join('')}
-          </ul>
-        </section>
-
-        <section style="margin-top: 18px;">
-          <h2 style="font-size: 15px; font-weight: 800; margin: 0 0 8px;">2. Thuật ngữ Anh – Việt trọng tâm</h2>
-          <div class="table-scroll">
-            <table class="data-table" style="border: 1px solid var(--border);">
-              <thead>
-                <tr>
-                  <th>Thuật ngữ tiếng Anh</th>
-                  <th>Nghĩa tiếng Việt</th>
-                  <th>Ghi chú nhanh</th>
-                </tr>
-              </thead>
-              <tbody>${glossaryRows}</tbody>
-            </table>
-          </div>
-        </section>
-
-        <section style="margin-top: 18px;">
-          <h2 style="font-size: 15px; font-weight: 800; margin: 0 0 8px;">3. Quy tắc &amp; Điều kiện áp dụng</h2>
-          <div style="display: flex; flex-direction: column; gap: 10px;">${rulesHtml}</div>
-        </section>
-
-        <section style="margin-top: 18px;">
-          <h2 style="font-size: 15px; font-weight: 800; margin: 0 0 8px;">4. Ví dụ minh họa từng bước</h2>
-          <div class="explanation-box">
-            <div style="font-weight: 700; font-size: 14px; margin-bottom: 8px;">${renderSafeText(worked.prompt, trusted)}</div>
-            <ol style="margin: 0; padding-left: 20px; font-size: 13.5px;">${stepsHtml}</ol>
-            <div style="margin-top: 8px; font-size: 13.5px; font-weight: 700;">
-              Kết luận: ${renderSafeText(worked.conclusion, trusted)}
-            </div>
-          </div>
-        </section>
-
-        <section style="margin-top: 18px;">
-          <h2 style="font-size: 15px; font-weight: 800; margin: 0 0 8px;">5. Lỗi dễ mắc &amp; Cách tránh</h2>
-          <div style="padding: 12px 14px; border-radius: 12px; background: var(--warning-bg); border: 1px solid var(--warning); font-size: 13.5px;">
-            <div style="color: var(--warning); font-weight: 700;">Lỗi hay gặp: ${renderSafeText(commonMistake.mistake, trusted)}</div>
-            <div style="color: var(--text); margin-top: 4px;"><strong>Cách tránh:</strong> ${renderSafeText(commonMistake.fix, trusted)}</div>
-          </div>
-        </section>
+        ${(() => {
+          const sections = [];
+          const objectives = (lesson.objectives || []).filter(o => String(o || '').trim());
+          if (objectives.length) {
+            sections.push({
+              title: 'Mục tiêu cần đạt',
+              body: `<ul style="margin: 0; padding-left: 20px; font-size: 14px; color: var(--text);">${objectives.map(o => `<li style="margin-bottom: 4px;">${renderSafeText(o, trusted)}</li>`).join('')}</ul>`
+            });
+          }
+          const hasGlossary = (lesson.glossary || []).some(g => g && (String(g.en || '').trim() || String(g.vi || '').trim() || String(g.note || '').trim()));
+          if (hasGlossary) {
+            sections.push({
+              title: 'Thuật ngữ Anh – Việt trọng tâm',
+              body: `<div class="table-scroll"><table class="data-table" style="border: 1px solid var(--border);"><thead><tr><th>Thuật ngữ tiếng Anh</th><th>Nghĩa tiếng Việt</th><th>Ghi chú nhanh</th></tr></thead><tbody>${glossaryRows}</tbody></table></div>`
+            });
+          }
+          const hasRules = (lesson.rules || []).some(r => r && (String(r.title || '').trim() || String(r.content || '').trim()));
+          if (hasRules) {
+            sections.push({
+              title: 'Quy tắc &amp; Điều kiện áp dụng',
+              body: `<div style="display: flex; flex-direction: column; gap: 10px;">${rulesHtml}</div>`
+            });
+          }
+          const hasWorked = Boolean(String(worked.prompt || '').trim() || stepsHtml || String(worked.conclusion || '').trim());
+          if (hasWorked) {
+            sections.push({
+              title: 'Ví dụ minh họa từng bước',
+              body: `<div class="explanation-box">${String(worked.prompt || '').trim() ? `<div style="font-weight: 700; font-size: 14px; margin-bottom: 8px;">${renderSafeText(worked.prompt, trusted)}</div>` : ''}${stepsHtml ? `<ol style="margin: 0; padding-left: 20px; font-size: 13.5px;">${stepsHtml}</ol>` : ''}${String(worked.conclusion || '').trim() ? `<div style="margin-top: 8px; font-size: 13.5px; font-weight: 700;">Kết luận: ${renderSafeText(worked.conclusion, trusted)}</div>` : ''}</div>`
+            });
+          }
+          const hasMistake = Boolean(String(commonMistake.mistake || '').trim() || String(commonMistake.fix || '').trim());
+          if (hasMistake) {
+            sections.push({
+              title: 'Lỗi dễ mắc &amp; Cách tránh',
+              body: `<div style="padding: 12px 14px; border-radius: 12px; background: var(--warning-bg); border: 1px solid var(--warning); font-size: 13.5px;">${String(commonMistake.mistake || '').trim() ? `<div style="color: var(--warning); font-weight: 700;">Lỗi hay gặp: ${renderSafeText(commonMistake.mistake, trusted)}</div>` : ''}${String(commonMistake.fix || '').trim() ? `<div style="color: var(--text); margin-top: 4px;"><strong>Cách tránh:</strong> ${renderSafeText(commonMistake.fix, trusted)}</div>` : ''}</div>`
+            });
+          }
+          return sections.map((sec, idx) => `<section style="margin-top: ${idx === 0 ? 16 : 18}px;"><h2 style="font-size: 15px; font-weight: 800; margin: 0 0 8px;">${idx + 1}. ${sec.title}</h2>${sec.body}</section>`).join('');
+        })()}
 
         ${lesson.hasDijkstraLab && bundle.hasAlgorithmLab ? '<div id="dijkstra-lab-mount"></div>' : ''}
       </article>

@@ -166,6 +166,7 @@
 }
 
 .input-ctrl {
+  font-family: inherit;
   padding: 7px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1096,7 +1097,12 @@ select:focus-visible {
 .toast {
   position: fixed;
   bottom: 20px;
-  right: 20px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  max-width: min(380px, calc(100vw - 32px));
+  text-align: center;
+  pointer-events: none;
   z-index: 70;
   background: #0f172a;
   color: #fff;
@@ -1105,6 +1111,11 @@ select:focus-visible {
   font-size: 13.5px;
   font-weight: 600;
   box-shadow: var(--shadow-md);
+}
+@media (max-width: 900px) {
+  .toast {
+    bottom: 76px;
+  }
 }
 
 .app-footer {
@@ -1979,7 +1990,7 @@ select:focus-visible {
 .topic-cell:has(.pill-green) { border-left:4px solid #16805a; }
 .topic-cell:has(.pill-amber) { border-left:4px solid #d49020; }
 
-.empty-library :is(#sidebar-subject-select,#mobile-subject-select,[data-nav="subjects"]){display:none!important}
+.empty-library :is(#sidebar-subject-select,#mobile-subject-select,.sidebar-subject-box,.mobile-drawer-subject-wrap,[data-nav="subjects"]){display:none!important}
 .course-slots button{border-top:4px solid var(--accent,#2875cc);padding:18px 14px}
 .course-slots button:nth-child(2){--accent:#08998a}
 .course-slots button:nth-child(3){--accent:#8564df}
@@ -1998,3 +2009,5 @@ select:focus-visible {
 [data-theme="dark"] .published-course a span { color:#97c2ff }
 .published-course a:is(:hover,:focus-visible) strong { text-decoration:underline }
 .published-course button { margin-top:12px }
+.published-course-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
+.published-course-actions button { margin-top:0 }
