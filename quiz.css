@@ -50,7 +50,7 @@ a{text-decoration:none}
 a:hover{text-decoration:underline}
 button,select,input,textarea{padding:11px;font:inherit;max-width:100%;min-width:0;border-radius:11px;border:1px solid var(--input-edge);background:var(--surface);color:var(--ink)}
 select,textarea,input:not([type=checkbox]),article button{display:block;width:100%;margin:7px 0;text-align:left}
-select{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+select{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;appearance:none;-webkit-appearance:none;padding-right:36px;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 12px) 50%;background-size:6px 6px,6px 6px;background-repeat:no-repeat}
 button,summary{cursor:pointer}
 button:hover:not(:disabled){border-color:var(--blue);background:var(--light)}
 button:disabled{opacity:.6;cursor:default}

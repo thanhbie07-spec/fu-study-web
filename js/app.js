@@ -225,6 +225,7 @@ function updateHeaderUI(state, bundle) {
   let navNum = 1;
   document.querySelectorAll('.sidebar-nav .side-link').forEach(btn => {
     if (btn.classList.contains('is-hidden')) return;
+    if (emptyLibrary && btn.dataset.nav === 'subjects') return;
     const code = btn.querySelector('.side-code');
     if (code) code.textContent = String(navNum++).padStart(2, '0');
   });

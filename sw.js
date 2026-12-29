@@ -1,5 +1,5 @@
 /* FU Study V5.6 — Service Worker for Offline Study */
-const CACHE_NAME = 'fu-study-shell-v72';
+const CACHE_NAME = 'fu-study-shell-v73';
 const PRECACHE_URLS = [
   "./",
   "./assets/ocr/pdf.min.mjs",
